@@ -6,7 +6,7 @@ Capabilities:
                                                      -> read-only (IMAP EXAMINE + BODY.PEEK)
   - create / update drafts (replies, forwards, attachments) -> IMAP APPEND to Drafts only;
                                                         update moves the old version to Trash
-  - labels, folders, read/starred, import (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE/RENAME/APPEND,
+  - labels, folders, read/starred (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE/RENAME,
                                                         no mail is deleted; delete_label removes a label
                                                         (never a folder)
   - move_to_trash (ENABLE_TRASH=1)                   -> IMAP MOVE to Trash, never expunges
@@ -987,42 +987,6 @@ def op_delete_label(account: str, name: str) -> dict[str, Any]:
     return {"status": "deleted", "account": account, "mailbox": full}
 
 
-IMPORT_TARGETS = {"INBOX", "Archive"}  # plus Folders/*
-
-
-def op_import(account: str, folder: str, eml_base64: str | None, source: ExistingAttachment | None) -> dict[str, Any]:
-    acct = get_account(account)
-    if folder.startswith(FOLDER_PREFIX):
-        _name(folder, "folder", FOLDER_PREFIX, nested=True)
-    elif folder not in IMPORT_TARGETS:
-        raise ValueError(f"Destino no permitido {folder!r}: usa INBOX, Archive o Folders/<nombre>")
-    if (eml_base64 is None) == (source is None):
-        raise ValueError("Pasa eml_base64 o source (un adjunto .eml de otro correo), uno de los dos")
-    with imap_session(acct) as conn:
-        if source is not None:
-            name, ctype, raw = _load_attachments(conn, None, [source])[0]
-            if ctype != "message/rfc822" and not name.lower().endswith(".eml"):
-                raise ValueError(f"El adjunto {name!r} no es un correo (.eml)")
-        else:
-            try:
-                raw = base64.b64decode(eml_base64, validate=True)
-            except binascii.Error as exc:
-                raise ValueError("eml_base64: base64 inválido") from exc
-        if len(raw) > MAX_DRAFT_ATTACHMENTS_BYTES:
-            raise ValueError(f"El correo supera {MAX_DRAFT_ATTACHMENTS_BYTES // 2**20} MB")
-        msg = email.message_from_bytes(raw, policy=email.policy.default)
-        if not (msg["From"] and (msg["Date"] or msg["Subject"])):
-            raise ValueError("No parece un correo (faltan From y Date/Subject)")
-        date = email.utils.parsedate_to_datetime(str(msg["Date"])) if msg["Date"] else None
-        typ, data = conn.append(
-            _quote(folder), "(\\Seen)", imaplib.Time2Internaldate(date.timestamp() if date else time.time()), raw
-        )
-        if typ != "OK":
-            raise RuntimeError(f"APPEND a {folder!r} falló: {data!r}")
-    return {"status": "imported", "account": account, "folder": folder,
-            "from": str(msg["From"]), "subject": str(msg["Subject"] or ""), "date": str(msg["Date"] or "")}
-
-
 def _send_mac(account: str, uid: int, digest: str, exp: int) -> str:
     return hmac.new(_SEND_KEY, f"{account}|{uid}|{digest}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -1103,7 +1067,7 @@ server = MCPServer(
         "hilos y adjuntos, y crear o editar borradores (respuestas, reenvíos, adjuntos). "
         + (
             "Puedes etiquetar, mover a carpetas/archivo, marcar leído/destacado (también en lote), crear y "
-            "renombrar etiquetas/carpetas, importar correos .eml y borrar etiquetas (confirma antes con el usuario). "
+            "renombrar etiquetas/carpetas y borrar etiquetas (confirma antes con el usuario). "
             if ENABLE_ORGANIZE
             else ""
         )
@@ -1302,14 +1266,6 @@ if ENABLE_ORGANIZE:
         """Crea una etiqueta (kind='label') o carpeta (kind='folder') nueva en Proton Mail.
         Las etiquetas no llevan '/'; para una subcarpeta usa 'Padre/Hija' (la carpeta padre debe existir)."""
         return await _run("create_label", account, op_create, account, name, kind)
-
-    @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
-    async def import_email(
-        account: str, folder: str = "INBOX", eml_base64: str | None = None, source: ExistingAttachment | None = None
-    ) -> dict[str, Any]:
-        """Importa un correo (.eml) a INBOX, Archive o Folders/<nombre>, marcado como leído.
-        source: un adjunto .eml de otro correo (p. ej. un correo reenviado como adjunto); o eml_base64."""
-        return await _run("import_email", account, op_import, account, folder, eml_base64, source)
 
     @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
     async def rename_label(account: str, name: str, new_name: str, kind: str = "label") -> dict[str, Any]:

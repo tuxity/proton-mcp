@@ -9,8 +9,7 @@ available too, but **off by default**.
   `get_attachment`, `create_draft`, `update_draft`.
   Optional:
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
-    `Folders/*`), `mark_email` (read, starred), `create_label` (label, folder or `Parent/Child` subfolder), `rename_label`, `import_email`
-    (an `.eml`, e.g. one attached to another email, into INBOX, Archive or a folder). No mail is deleted.
+    `Folders/*`), `mark_email` (read, starred), `create_label` (label, folder or `Parent/Child` subfolder), `rename_label`. No mail is deleted.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
