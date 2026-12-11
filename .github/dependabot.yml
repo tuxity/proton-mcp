@@ -1,15 +1,13 @@
 # Proton Bridge itself is not tracked here: build.yml checks Proton's releases daily.
+# Low-risk updates are auto-merged once CI passes (see workflows/dependabot-automerge.yml).
 version: 2
 updates:
-  - package-ecosystem: github-actions
+  - package-ecosystem: github-actions   # SHA-pinned actions and the reusable builder
     directory: /
     schedule: { interval: weekly }
-  - package-ecosystem: docker          # base images: golang, debian, python
+  - package-ecosystem: docker           # base images: golang, alpine, python
     directories: [/bridge, /mcp]
     schedule: { interval: weekly }
-  - package-ecosystem: pip             # mcp/requirements.txt
+  - package-ecosystem: pip              # mcp/requirements.txt
     directory: /mcp
-    schedule: { interval: weekly }
-  - package-ecosystem: docker-compose  # cloudflared image
-    directory: /cloudflared
     schedule: { interval: weekly }

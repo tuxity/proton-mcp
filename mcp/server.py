@@ -56,6 +56,7 @@ BRIDGE_PORT = int(os.environ.get("BRIDGE_IMAP_PORT", "2143"))
 BRIDGE_CERT = Path(os.environ.get("BRIDGE_CERT", "/cert/cert.pem"))
 ACCOUNTS_FILE = Path(os.environ.get("ACCOUNTS_FILE", "/run/secrets/accounts"))
 DRAFTS_FOLDER = os.environ.get("DRAFTS_FOLDER", "Drafts")
+TLS_GROUPS = os.environ.get("BRIDGE_TLS_GROUPS", "X25519MLKEM768")  # OpenSSL group list for MCP <-> Bridge
 
 PUBLIC_HOSTNAME = os.environ.get("PUBLIC_HOSTNAME", "")
 CF_TEAM_DOMAIN = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "").rstrip("/")  # https://<team>.cloudflareaccess.com
@@ -144,6 +145,10 @@ def imap_session(acct: Account):
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+        # Post-quantum hybrid key exchange only (ML-KEM-768 + X25519, TLS 1.3).
+        # Bridge (Go >= 1.24) supports it; anything weaker fails the handshake.
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        ctx.set_groups(TLS_GROUPS)
         conn.starttls(ssl_context=ctx)
         peer = conn.sock.getpeercert(binary_form=True)
         if not peer or hashlib.sha256(peer).digest() != _pinned_fingerprint():

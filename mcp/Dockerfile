@@ -1,10 +1,10 @@
-FROM python:3.13-alpine3.25 AS build
+FROM python:3.15-alpine3.25 AS build
 COPY requirements.txt .
 # Isolated venv, copied alone into the final image (no build leftovers, no pip cache).
 RUN python -m venv --without-pip /venv \
  && pip --python /venv/bin/python install --no-cache-dir -r requirements.txt
 
-FROM python:3.13-alpine3.25
+FROM python:3.15-alpine3.25
 ENV PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH
 RUN addgroup -g 10001 app && adduser -u 10001 -G app -H -D -s /sbin/nologin app
 COPY --from=build /venv /venv

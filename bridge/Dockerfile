@@ -1,7 +1,7 @@
 # Proton Mail Bridge, built from Proton's official source (no third-party image).
 # Headless (no GUI), IMAP only. Multi-arch: built natively per platform in CI.
 
-FROM golang:1.26-alpine3.25 AS build
+FROM golang:1.27-alpine3.25 AS build
 ARG BRIDGE_VERSION=v3.27.2
 RUN apk add --no-cache build-base git bash libsecret-dev libfido2-dev libcbor-dev
 RUN git clone --depth 1 --branch "${BRIDGE_VERSION}" https://github.com/ProtonMail/proton-bridge.git /src

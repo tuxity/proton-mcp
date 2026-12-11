@@ -4,3 +4,4 @@ secrets/*.toml
 __pycache__/
 CLAUDE.local.md
 build.log
+cloudflared/

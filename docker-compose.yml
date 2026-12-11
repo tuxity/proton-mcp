@@ -3,9 +3,9 @@ name: proton-mcp
 # Network layout (least privilege):
 #   bridge-out : Bridge -> internet (Proton API). Nothing else on it.
 #   mail       : internal-only. proton-mcp -> bridge:2143 (IMAP). No SMTP forwarded.
-#   tunnel     : external network owned by ~/cloudflared (cloudflared -> proton-mcp:8000),
-#                plus egress for proton-mcp to fetch Cloudflare Access JWKS.
-#                Start ~/cloudflared first: it creates this network.
+#   edge       : external network shared with your Cloudflare Tunnel connector
+#                (cloudflared -> proton-mcp:8000), plus egress for proton-mcp to
+#                fetch Cloudflare Access JWKS. Name: EDGE_NETWORK (default "edge").
 # No ports are published on the Pi.
 # Images are built by GitHub Actions (.github/workflows/build.yml) and pulled from GHCR.
 
@@ -40,7 +40,7 @@ services:
     secrets: [accounts]
     volumes:
       - bridge-cert:/cert:ro
-    networks: [mail, tunnel]
+    networks: [mail, edge]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -50,8 +50,8 @@ networks:
   bridge-out: {}
   mail:
     internal: true
-  tunnel:
-    name: cloudflared-tunnel
+  edge:
+    name: ${EDGE_NETWORK:-edge}
     external: true
 
 volumes:
