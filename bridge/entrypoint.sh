@@ -7,13 +7,17 @@ set -euo pipefail
 BRIDGE=/opt/proton/bridge
 
 init_keychain() {
+  # A fresh container runs no gpg process, so locks/sockets in the persistent home
+  # are stale (left by `init` or a crash) and would make keyboxd hang on them.
+  rm -f "$HOME"/.gnupg/S.* "$HOME"/.gnupg/.#lk* \
+        "$HOME"/.gnupg/public-keys.d/*.lock "$HOME"/.gnupg/public-keys.d/.#lk*
+  # Already initialized: never generate a new key (it would orphan the vault's secrets).
+  [ -f "$HOME/.password-store/.gpg-id" ] && return 0
   if ! gpg --batch --list-secret-keys pass-key >/dev/null 2>&1; then
     echo "[entrypoint] generating GPG key for pass keychain"
     gpg --batch --generate-key /opt/proton/gpgparams
   fi
-  if [ ! -f "$HOME/.password-store/.gpg-id" ]; then
-    pass init pass-key
-  fi
+  pass init pass-key
 }
 
 export_cert() {
