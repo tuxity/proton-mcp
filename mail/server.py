@@ -625,6 +625,9 @@ def _attach(msg: EmailMessage, files: list[tuple[str, str, bytes]]) -> None:
             msg.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream", filename=name)
 
 
+_APPENDUID_RE = re.compile(rb"APPENDUID \d+ (\d+)")  # UIDPLUS: the new message's UID
+
+
 def op_create_draft(
     account: str,
     to: list[str],
@@ -711,11 +714,13 @@ def op_create_draft(
         )
         if typ != "OK":
             raise RuntimeError(f"APPEND to {DRAFTS_FOLDER} failed: {data!r}")
+        appended = _APPENDUID_RE.search(b" ".join(d for d in data if isinstance(d, bytes)))
 
     return {
         "status": "draft_created",
         "account": account,
         "folder": DRAFTS_FOLDER,
+        "uid": int(appended.group(1)) if appended else None,
         "from": sender,
         "to": to_list,
         "cc": cc_list or None,
@@ -725,9 +730,6 @@ def op_create_draft(
         + (" or with send_draft." if ENABLE_SEND else "."),
         **({"warning": warning} if warning else {}),
     }
-
-
-_APPENDUID_RE = re.compile(rb"APPENDUID \d+ (\d+)")
 
 
 def op_update_draft(
