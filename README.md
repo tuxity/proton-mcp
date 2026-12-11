@@ -34,6 +34,8 @@ available too, but **off by default**.
   send from an address the account doesn't own.
 - **Not reachable through Bridge:** Proton's filters (Sieve), auto-forwarding and other account
   settings. Bridge only speaks IMAP/SMTP, so no tool here can create a forwarding rule.
+- **Typed outputs:** every tool but `get_attachment` (which can return an image) declares an output
+  schema and returns structured content.
 - **Read-only by default:** IMAP `EXAMINE` + `BODY.PEEK` (nothing is marked as read); drafts via
   IMAP `APPEND`. With sending off, Bridge's SMTP port is not even reachable from the MCP.
 - **Safe writes when enabled:** `move_to_trash`, `send_draft` and `delete_label` are annotated as
