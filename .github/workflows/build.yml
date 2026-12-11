@@ -63,6 +63,15 @@ jobs:
           fi
           { echo "prefix=$prefix"; echo "bridge=$v"; echo "skip=$skip"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
 
+  # Unit tests of the MCP server, in the same Python and dependencies as the published image.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --target test mail
+
   bridge:
     needs: version
     if: needs.version.outputs.skip != 'true'
@@ -169,16 +178,18 @@ jobs:
   # Single required status check for branch protection / Dependabot auto-merge.
   ci-ok:
     if: always()
-    needs: [version, bridge, mail, attest]
+    needs: [version, test, bridge, mail, attest]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ needs.version.result }} ${{ needs.bridge.result }} ${{ needs.mail.result }}
+          TEST: ${{ needs.test.result }}
           ATTEST: ${{ needs.attest.result }}
           PUBLISH: ${{ needs.version.outputs.publish }}
           SKIP: ${{ needs.version.outputs.skip }}
         run: |
-          echo "results: $RESULTS (skip=$SKIP)"
+          echo "results: $RESULTS test: $TEST (skip=$SKIP)"
+          [ "$TEST" = success ] || exit 1
           for r in $RESULTS; do
             [ "$r" = success ] || { [ "$r" = skipped ] && [ "$SKIP" = true ]; } || exit 1
           done

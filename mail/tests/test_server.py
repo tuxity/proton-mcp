@@ -1,0 +1,108 @@
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import anyio
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from conftest import S
+
+MAIL = Path(__file__).resolve().parent.parent
+READ_AND_DRAFT = ["create_draft", "get_attachment", "get_thread", "list_accounts", "list_folders",
+                  "read_email", "search_emails", "update_draft"]
+
+
+def tools_with(**flags):
+    env = {**os.environ, "ENABLE_ORGANIZE": "0", "ENABLE_TRASH": "0", "ENABLE_SEND": "0", **flags}
+    code = "import server, anyio; print(sorted(t.name for t in anyio.run(server.server.list_tools)))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=MAIL, env=env, capture_output=True, text=True, check=True)
+    return eval(out.stdout.strip().splitlines()[-1])  # noqa: S307 - our own subprocess output
+
+
+def test_write_tools_are_off_by_default():
+    assert tools_with() == READ_AND_DRAFT
+
+
+def test_each_flag_adds_its_tools():
+    assert set(tools_with(ENABLE_TRASH="1")) - set(READ_AND_DRAFT) == {"move_to_trash"}
+    assert set(tools_with(ENABLE_SEND="1")) - set(READ_AND_DRAFT) == {"send_draft"}
+    assert set(tools_with(ENABLE_ORGANIZE="1")) - set(READ_AND_DRAFT) == {
+        "label_email", "unlabel_email", "move_email", "mark_email", "create_label", "rename_label", "delete_label"}
+
+
+def test_annotations_and_output_schemas():
+    tools = {t.name: t for t in anyio.run(S.server.list_tools)}
+    destructive = {n for n, t in tools.items() if t.annotations.destructive_hint}
+    assert destructive == {"move_to_trash", "send_draft", "delete_label"}
+    assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {
+        "list_accounts", "list_folders", "search_emails", "read_email", "get_thread", "get_attachment"}
+    assert [n for n, t in tools.items() if not t.output_schema] == ["get_attachment"]  # may return an image
+
+
+# ---------------------------------------------------------------- auth
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def token(**overrides):
+    now = int(time.time())
+    claims = {"aud": "test-aud", "iss": "https://idp.example.com", "iat": now, "exp": now + 300,
+              "email": "user@example.com", **overrides}
+    return jwt.encode(claims, KEY, algorithm="RS256")
+
+
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setattr(S, "AUTH_JWT_HEADER", "x-auth-jwt")
+    monkeypatch.setattr(S, "AUTH_AUDIENCE", "test-aud")
+    monkeypatch.setattr(S, "AUTH_ISSUER", "https://idp.example.com")
+    monkeypatch.setattr(S, "AUTH_ALGORITHMS", ["RS256"])
+    monkeypatch.setattr(S, "ALLOWED_EMAILS", {"user@example.com"})
+    monkeypatch.setattr(S, "PyJWKClient", lambda *a, **k: None)
+    reached = []
+
+    async def inner(scope, receive, send):
+        reached.append(scope["state"]["auth_claims"]["email"])
+        await S.JWTAuthMiddleware._respond(send, 200, b"app")
+
+    mw = S.JWTAuthMiddleware(inner)
+    mw.jwks = SimpleNamespace(get_signing_key_from_jwt=lambda t: SimpleNamespace(key=KEY.public_key()))
+
+    def request(path="/mcp", jwt_value=None):
+        headers = [(b"x-auth-jwt", jwt_value.encode())] if jwt_value else []
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        anyio.run(mw, {"type": "http", "path": path, "headers": headers}, None, send)
+        return sent[0]["status"]
+
+    request.reached = reached
+    return request
+
+
+def test_healthz_needs_no_token(app):
+    assert app("/healthz") == 200
+
+
+def test_valid_token_passes(app):
+    assert app(jwt_value=token()) == 200 and app.reached == ["user@example.com"]
+
+
+@pytest.mark.parametrize("bad", [
+    None,
+    "not-a-jwt",
+    {"aud": "other"},
+    {"iss": "https://evil.example.com"},
+    {"exp": 1},
+    {"email": "intruder@example.com"},
+])
+def test_bad_tokens_are_refused(app, bad):
+    value = token(**bad) if isinstance(bad, dict) else bad
+    assert app(jwt_value=value) == 403 and app.reached == []

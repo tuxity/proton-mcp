@@ -120,4 +120,9 @@ After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forwar
 - Drafts or Trash folder has another name: set `DRAFTS_FOLDER` / `TRASH_FOLDER` on `proton-mail-mcp`.
 - `get_thread` can't open All Mail: in `bridge init`, run `all-mail-visibility show`.
 
+## Tests
+`docker build --target test mail` runs the unit tests (pytest) in the image's own Python and
+dependencies, against an in-memory IMAP server that behaves like Bridge; CI runs them on every
+change. Test data is synthetic (`example.com` addresses only).
+
 Local testing without a proxy: `DANGEROUSLY_DISABLE_AUTH=1`, against a test IMAP server only.
