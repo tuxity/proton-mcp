@@ -12,6 +12,9 @@ drafts are available too, but **off by default** and behind a confirmation step.
   call. `move_to_trash` never expunges (always recoverable). `send_draft` only sends a draft that
   already exists, in two steps: a preview with a confirm token, then the send. The token is bound to
   the draft's exact content, expires after 10 minutes and works once (the sent draft moves to Trash).
+  The token stops blind or changed-draft sends, but the model can read it: **the human check is
+  your client's per-call approval prompt.** Enable `send_draft` only in clients that ask before
+  destructive tools, and never set it to "always allow".
 - **Proxy-agnostic auth:** put any authenticating reverse proxy or tunnel in front that forwards a
   signed JWT. The server re-validates it on every request (signature via JWKS, `aud`, `iss`, `exp`,
   optional email allowlist). No ports are published.

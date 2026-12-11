@@ -83,6 +83,7 @@ DISABLE_AUTH = os.environ.get("DANGEROUSLY_DISABLE_AUTH") == "1"
 
 SEND_CONFIRM_TTL = 600  # seconds a send_draft preview token stays valid
 _SEND_KEY = secrets.token_bytes(32)  # per process: a restart invalidates pending tokens
+_USED_TOKENS: set[str] = set()  # single use even if moving the sent draft fails
 
 MAX_RESULTS = 50
 MAX_BODY_CHARS = 60_000
@@ -527,7 +528,8 @@ def op_send_draft(account: str, uid: int, confirm_token: str | None) -> dict[str
 
         exp_s, _, mac = confirm_token.partition(".")
         if not (
-            exp_s.isdigit()
+            confirm_token not in _USED_TOKENS
+            and exp_s.isdigit()
             and int(exp_s) >= time.time()
             and hmac.compare_digest(mac, _send_mac(account, int(uid), digest, int(exp_s)))
         ):
@@ -535,6 +537,9 @@ def op_send_draft(account: str, uid: int, confirm_token: str | None) -> dict[str
                 "confirm_token inválido, caducado o el borrador cambió desde la vista previa: "
                 "llama a send_draft sin confirm_token para obtener una nueva vista previa."
             )
+        # The token proves a preview of this exact draft was produced; it is NOT proof of human
+        # approval (the model sees it). The human gate is the client's per-call approval prompt.
+        _USED_TOKENS.add(confirm_token)
         with smtplib.SMTP(BRIDGE_HOST, BRIDGE_SMTP_PORT, timeout=60) as smtp:
             smtp.starttls(context=_bridge_tls())
             _check_pin(smtp.sock)
