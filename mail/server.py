@@ -63,6 +63,7 @@ ACCOUNTS_FILE = Path(os.environ.get("ACCOUNTS_FILE", "/run/secrets/accounts"))
 BRIDGE_SMTP_PORT = int(os.environ.get("BRIDGE_SMTP_PORT", "2025"))
 DRAFTS_FOLDER = os.environ.get("DRAFTS_FOLDER", "Drafts")
 TRASH_FOLDER = os.environ.get("TRASH_FOLDER", "Trash")
+SENT_FOLDER = os.environ.get("SENT_FOLDER", "Sent")
 ENABLE_TRASH = os.environ.get("ENABLE_TRASH") == "1"
 ENABLE_SEND = os.environ.get("ENABLE_SEND") == "1"
 ENABLE_ORGANIZE = os.environ.get("ENABLE_ORGANIZE") == "1"
@@ -105,6 +106,7 @@ class Account:
     password: str
     from_addr: str
     from_name: str | None
+    addresses: tuple[str, ...] = ()  # extra sending addresses (aliases); more are detected from Sent
 
 
 def load_accounts() -> dict[str, Account]:
@@ -119,6 +121,7 @@ def load_accounts() -> dict[str, Account]:
             password=cfg["password"],
             from_addr=cfg.get("from", cfg["user"]),
             from_name=cfg.get("from_name"),
+            addresses=tuple(a.strip().lower() for a in cfg.get("addresses", [])),
         )
     if not accounts:
         raise ValueError("no accounts configured")
@@ -396,6 +399,32 @@ def _parse_recipients(values: list[str] | None, field: str) -> list[str]:
     return out
 
 
+ADDR_SCAN = 300  # newest Sent messages scanned for sender addresses
+_ADDR_CACHE: dict[str, tuple[float, list[str]]] = {}
+
+
+def _known_addresses(acct: Account, conn: imaplib.IMAP4) -> list[str]:
+    """Sending addresses: `from` + configured `addresses` + senders seen in Sent (cached 1 h).
+    Bridge has no API to list them; it checks ownership itself when sending."""
+    cached = _ADDR_CACHE.get(acct.name)
+    if cached and cached[0] > time.time():
+        return cached[1]
+    found = {acct.from_addr.lower(), *acct.addresses}
+    typ, _ = conn.select(_quote(SENT_FOLDER), readonly=True)
+    if typ == "OK":
+        typ, data = conn.uid("SEARCH", "ALL")
+        uids = (data[0] or b"").split()[-ADDR_SCAN:] if typ == "OK" else []
+        if uids:
+            typ, data = conn.uid("FETCH", b",".join(uids).decode(), "(BODY.PEEK[HEADER.FIELDS (FROM)])")
+            for _, hdr in _parse_fetch(data):
+                addr = parseaddr(_decode(email.message_from_bytes(hdr).get("From")))[1].lower()
+                if "@" in addr:
+                    found.add(addr)
+    out = sorted(found)
+    _ADDR_CACHE[acct.name] = (time.time() + 3600, out)
+    return out
+
+
 def op_create_draft(
     account: str,
     to: list[str],
@@ -404,6 +433,7 @@ def op_create_draft(
     cc: list[str] | None,
     reply_to_uid: int | None,
     reply_folder: str,
+    from_address: str | None = None,
 ) -> dict[str, Any]:
     acct = get_account(account)
     to_list = _parse_recipients(to, "to")
@@ -412,19 +442,28 @@ def op_create_draft(
         raise ValueError("Falta al menos un destinatario en 'to'")
     _check_safe(subject or "", "subject")
 
+    if from_address:
+        from_address = (_parse_recipients([from_address], "from_address") or [""])[0].lower()
     msg = EmailMessage()
-    msg["From"] = email.utils.formataddr((acct.from_name, acct.from_addr)) if acct.from_name else acct.from_addr
     msg["To"] = ", ".join(to_list)
     if cc_list:
         msg["Cc"] = ", ".join(cc_list)
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=acct.from_addr.split("@", 1)[1])
+    warning = None
 
     with imap_session(acct) as conn:
+        known = _known_addresses(acct, conn) if (from_address or reply_to_uid is not None) else []
+        if from_address and from_address not in known:
+            warning = (
+                f"{from_address} no está entre las direcciones conocidas ({', '.join(known)}); "
+                "Bridge rechazará el envío si no es tuya."
+            )
         if reply_to_uid is not None:
             _select_readonly(conn, reply_folder)
             typ, data = conn.uid(
-                "FETCH", str(int(reply_to_uid)), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES SUBJECT)])"
+                "FETCH",
+                str(int(reply_to_uid)),
+                "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES SUBJECT TO CC DELIVERED-TO X-ORIGINAL-TO)])",
             )
             parsed = _parse_fetch(data)
             if typ != "OK" or not parsed:
@@ -438,6 +477,13 @@ def op_create_draft(
             if not subject:
                 orig_subject = _decode(orig.get("Subject"))
                 subject = orig_subject if orig_subject.lower().startswith("re:") else f"Re: {orig_subject}"
+            if not from_address:  # reply from the address the original was sent to, like Proton does
+                fields = ("Delivered-To", "X-Original-To", "To", "Cc")
+                hdrs = [_decode(v) for f in fields for v in orig.get_all(f, [])]
+                from_address = next((a.lower() for _, a in getaddresses(hdrs) if a.lower() in known), None)
+        sender = from_address or acct.from_addr
+        msg["From"] = email.utils.formataddr((acct.from_name, sender)) if acct.from_name else sender
+        msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
         msg["Subject"] = subject or "(sin asunto)"
         msg.set_content(body)
         typ, data = conn.append(
@@ -450,11 +496,13 @@ def op_create_draft(
         "status": "draft_created",
         "account": account,
         "folder": DRAFTS_FOLDER,
+        "from": sender,
         "to": to_list,
         "cc": cc_list or None,
         "subject": str(msg["Subject"]),
         "note": "Borrador guardado. NO se envió: revísalo y envíalo tú desde Proton Mail"
         + (" o con send_draft." if ENABLE_SEND else "."),
+        **({"warning": warning} if warning else {}),
     }
 
 
@@ -685,14 +733,24 @@ async def _run(tool: str, account: str | None, fn, *args):
 
 
 @server.tool(annotations=RO)
-async def list_accounts() -> list[dict[str, str]]:
-    """Lista las cuentas de correo configuradas (nombre corto + dirección)."""
+async def list_accounts() -> list[dict[str, Any]]:
+    """Lista las cuentas (nombre corto, dirección por defecto y direcciones desde las que puede enviar:
+    las configuradas más las detectadas en Enviados). Usa una de ellas como from_address en create_draft."""
 
-    def op() -> list[dict[str, str]]:
+    def op() -> list[dict[str, Any]]:
         global ACCOUNTS
         if not ACCOUNTS:
             ACCOUNTS = load_accounts()
-        return [{"account": a.name, "address": a.from_addr} for a in ACCOUNTS.values()]
+        out = []
+        for a in ACCOUNTS.values():
+            try:
+                with imap_session(a) as conn:
+                    addrs = _known_addresses(a, conn)
+            except (OSError, RuntimeError, imaplib.IMAP4.error) as exc:
+                log.warning("address detection failed for %s: %s", a.name, exc)
+                addrs = sorted({a.from_addr.lower(), *a.addresses})
+            out.append({"account": a.name, "address": a.from_addr, "send_addresses": addrs})
+        return out
 
     return await _run("list_accounts", None, op)
 
@@ -738,11 +796,17 @@ async def create_draft(
     cc: list[str] | None = None,
     reply_to_uid: int | None = None,
     reply_folder: str = "INBOX",
+    from_address: str | None = None,
 ) -> dict[str, Any]:
     """Crea un BORRADOR en la carpeta Drafts de la cuenta. Nunca envía.
-    Para responder, pasa reply_to_uid (y reply_folder) y se agregan In-Reply-To/References; si subject va vacío usa 'Re: <asunto>'."""
+    from_address: dirección remitente (ver send_addresses en list_accounts); por defecto la de la cuenta.
+    Para responder, pasa reply_to_uid (y reply_folder): se agregan In-Reply-To/References, si subject va vacío usa
+    'Re: <asunto>' y, sin from_address, responde desde la dirección tuya a la que llegó el original."""
     return await _run(
-        "create_draft", account, op_create_draft, account, to, subject, body, cc, reply_to_uid, reply_folder
+        "create_draft",
+        account,
+        op_create_draft,
+        account, to, subject, body, cc, reply_to_uid, reply_folder, from_address,
     )
 
 

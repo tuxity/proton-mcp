@@ -10,6 +10,10 @@ available too, but **off by default**.
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
     `Folders/*`), `mark_email` (read, starred), `create_label` (label or folder). Nothing is deleted.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Several addresses per account:** `list_accounts` returns each account's sending addresses
+  (the ones found in Sent, plus optional `addresses` in `accounts.toml`); `create_draft` takes a
+  `from_address`, and replies default to the address the original was sent to. Bridge refuses to
+  send from an address the account doesn't own.
 - **Not reachable through Bridge:** Proton's filters (Sieve), auto-forwarding and other account
   settings. Bridge only speaks IMAP/SMTP, so no tool here can create a forwarding rule.
 - **Read-only by default:** IMAP `EXAMINE` + `BODY.PEEK` (nothing is marked as read); drafts via
