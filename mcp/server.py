@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import ssl
 import time
 import tomllib
@@ -325,8 +326,10 @@ def op_read(account: str, folder: str, uid: int, max_chars: int) -> dict[str, An
             {"filename": part.get_filename(), "content_type": part.get_content_type(), "size_bytes": len(payload)}
         )
     flags = _FLAGS_RE.search(meta)
+    # Random per-response marker: an email can't forge the end of its own body.
+    tag = secrets.token_hex(8)
     return {
-        "notice": UNTRUSTED_NOTICE,
+        "notice": UNTRUSTED_NOTICE + " Encabezados (from/to/subject) y cuerpo vienen del remitente.",
         "account": account,
         "folder": folder,
         "uid": int(uid),
@@ -339,7 +342,7 @@ def op_read(account: str, folder: str, uid: int, max_chars: int) -> dict[str, An
         "unread": b"\\Seen" not in (flags.group(1) if flags else b""),
         "attachments": attachments,
         "body_truncated": truncated,
-        "body": "<<<EMAIL_BODY_START>>>\n" + body[:max_chars] + "\n<<<EMAIL_BODY_END>>>",
+        "body": f"<<<EMAIL_BODY_START {tag}>>>\n" + body[:max_chars] + f"\n<<<EMAIL_BODY_END {tag}>>>",
     }
 
 
