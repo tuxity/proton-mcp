@@ -535,15 +535,24 @@ def _load_attachments(
         parts = list(email.message_from_bytes(raw, policy=email.policy.default).iter_attachments())
         if not 0 <= e.index < len(parts):
             raise ValueError(f"El correo UID {e.uid} tiene {len(parts)} adjunto(s); index {e.index} no existe")
-        part = parts[e.index]
-        data = part.as_bytes() if part.get_content_type() == "message/rfc822" else (part.get_payload(decode=True) or b"")
-        name = part.get_filename()
-        if not name and part.get_content_type() == "message/rfc822":
-            name = (str(part.get_content().get("Subject") or "correo").replace("/", "-")[:80]) + ".eml"
-        out.append((name or f"adjunto-{e.index}", part.get_content_type(), data))
-    if sum(len(d) for _, _, d in out) > MAX_DRAFT_ATTACHMENTS_BYTES:
-        raise ValueError(f"Los adjuntos superan {MAX_DRAFT_ATTACHMENTS_BYTES // 2**20} MB")
+        out.append(_part_file(parts[e.index], e.index))
     return out
+
+
+def _part_file(part: EmailMessage, index: int) -> tuple[str, str, bytes]:
+    """An attachment part as (filename, content_type, data), ready for _attach."""
+    ctype = part.get_content_type()
+    data = part.get_content().as_bytes() if ctype == "message/rfc822" else (part.get_payload(decode=True) or b"")
+    name = part.get_filename()
+    if not name and ctype == "message/rfc822":
+        name = str(part.get_content().get("Subject") or "correo").replace("/", "-")[:80] + ".eml"
+    return name or f"adjunto-{index}", ctype, data
+
+
+def _my_address(orig: email.message.Message, known: list[str]) -> str | None:
+    """The user's address an email was delivered to, to answer/forward from it like Proton does."""
+    hdrs = [_decode(str(v)) for f in ("Delivered-To", "X-Original-To", "To", "Cc") for v in orig.get_all(f, [])]
+    return next((a.lower() for _, a in getaddresses(hdrs) if a.lower() in known), None)
 
 
 def _attach(msg: EmailMessage, files: list[tuple[str, str, bytes]]) -> None:
@@ -566,8 +575,12 @@ def op_create_draft(
     from_address: str | None = None,
     attachments: list[NewAttachment] | None = None,
     attach_from: list[ExistingAttachment] | None = None,
+    forward_uid: int | None = None,
+    forward_folder: str = "INBOX",
 ) -> dict[str, Any]:
     acct = get_account(account)
+    if reply_to_uid is not None and forward_uid is not None:
+        raise ValueError("Usa reply_to_uid o forward_uid, no ambos")
     to_list = _parse_recipients(to, "to")
     cc_list = _parse_recipients(cc, "cc")
     if not to_list:
@@ -584,7 +597,9 @@ def op_create_draft(
     warning = None
 
     with imap_session(acct) as conn:
-        known = _known_addresses(acct, conn) if (from_address or reply_to_uid is not None) else []
+        original = reply_to_uid is not None or forward_uid is not None
+        known = _known_addresses(acct, conn) if (from_address or original) else []
+        files: list[tuple[str, str, bytes]] = []
         if from_address and from_address not in known:
             warning = (
                 f"{from_address} no está entre las direcciones conocidas ({', '.join(known)}); "
@@ -609,16 +624,26 @@ def op_create_draft(
             if not subject:
                 orig_subject = _decode(orig.get("Subject"))
                 subject = orig_subject if orig_subject.lower().startswith("re:") else f"Re: {orig_subject}"
-            if not from_address:  # reply from the address the original was sent to, like Proton does
-                fields = ("Delivered-To", "X-Original-To", "To", "Cc")
-                hdrs = [_decode(v) for f in fields for v in orig.get_all(f, [])]
-                from_address = next((a.lower() for _, a in getaddresses(hdrs) if a.lower() in known), None)
+            from_address = from_address or _my_address(orig, known)
+        if forward_uid is not None:
+            _select_readonly(conn, forward_folder)
+            _, raw = _fetch_one(conn, forward_uid, "(BODY.PEEK[])", forward_folder)
+            orig = email.message_from_bytes(raw, policy=email.policy.default)
+            orig_subject = str(orig.get("Subject", ""))
+            if not subject:
+                subject = orig_subject if orig_subject.lower().startswith(("fwd:", "fw:")) else f"Fwd: {orig_subject}"
+            quoted = "\n".join(f"{h}: {orig[h]}" for h in ("From", "Date", "Subject", "To", "Cc") if orig[h])
+            body = f"{body}\n\n---------- Forwarded message ----------\n{quoted}\n\n{_body_text(orig)}"
+            files = [_part_file(p, i) for i, p in enumerate(orig.iter_attachments())]
+            from_address = from_address or _my_address(orig, known)
         sender = from_address or acct.from_addr
         msg["From"] = email.utils.formataddr((acct.from_name, sender)) if acct.from_name else sender
         msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
         msg["Subject"] = subject or "(sin asunto)"
         msg.set_content(body)
-        files = _load_attachments(conn, attachments, attach_from)
+        files += _load_attachments(conn, attachments, attach_from)
+        if sum(len(d) for _, _, d in files) > MAX_DRAFT_ATTACHMENTS_BYTES:
+            raise ValueError(f"Los adjuntos superan {MAX_DRAFT_ATTACHMENTS_BYTES // 2**20} MB")
         _attach(msg, files)
         typ, data = conn.append(
             _quote(DRAFTS_FOLDER), "(\\Draft \\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes()
@@ -1013,17 +1038,22 @@ async def create_draft(
     from_address: str | None = None,
     attachments: list[NewAttachment] | None = None,
     attach_from: list[ExistingAttachment] | None = None,
+    forward_uid: int | None = None,
+    forward_folder: str = "INBOX",
 ) -> dict[str, Any]:
     """Crea un BORRADOR en la carpeta Drafts de la cuenta. Nunca envía.
     attachments: archivos nuevos (texto o base64); attach_from: adjuntos copiados de otros correos (máx. 25 MB en total).
     from_address: dirección remitente (ver send_addresses en list_accounts); por defecto la de la cuenta.
     Para responder, pasa reply_to_uid (y reply_folder): se agregan In-Reply-To/References, si subject va vacío usa
-    'Re: <asunto>' y, sin from_address, responde desde la dirección tuya a la que llegó el original."""
+    'Re: <asunto>' y, sin from_address, responde desde la dirección tuya a la que llegó el original.
+    Para reenviar, pasa forward_uid (y forward_folder): añade el correo original citado y sus adjuntos;
+    body es tu texto encima, y el asunto por defecto es 'Fwd: <asunto>'."""
     return await _run(
         "create_draft",
         account,
         op_create_draft,
         account, to, subject, body, cc, reply_to_uid, reply_folder, from_address, attachments, attach_from,
+        forward_uid, forward_folder,
     )
 
 

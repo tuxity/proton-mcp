@@ -13,6 +13,8 @@ available too, but **off by default**.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Replies and forwards:** `create_draft` with `reply_to_uid` threads the reply; with `forward_uid`
+  it quotes the original and carries its attachments.
 - **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
   (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB).
   `create_draft` attaches new files (text or base64) and attachments copied from other emails
@@ -22,7 +24,7 @@ available too, but **off by default**.
   list of UIDs (up to 200) and report any that weren't found.
 - **Several addresses per account:** `list_accounts` returns each account's sending addresses
   (the ones found in Sent, plus optional `addresses` in `accounts.toml`); `create_draft` takes a
-  `from_address`, and replies default to the address the original was sent to. Bridge refuses to
+  `from_address`, and replies and forwards default to the address the original was sent to. Bridge refuses to
   send from an address the account doesn't own.
 - **Not reachable through Bridge:** Proton's filters (Sieve), auto-forwarding and other account
   settings. Bridge only speaks IMAP/SMTP, so no tool here can create a forwarding rule.
