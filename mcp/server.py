@@ -440,6 +440,11 @@ async def _run(tool: str, account: str | None, fn, *args):
         raise ToolError(str(exc)) from exc
     except imaplib.IMAP4.error as exc:
         raise ToolError(f"Error IMAP: {exc}") from exc
+    except RuntimeError as exc:  # cert pin mismatch, failed SEARCH/APPEND
+        raise ToolError(str(exc)) from exc
+    except OSError as exc:  # Bridge down/unreachable, missing accounts file
+        log.warning("%s failed: %s", tool, exc)
+        raise ToolError(f"Bridge o configuración no disponible ({type(exc).__name__}: {exc.strerror or exc})") from exc
 
 
 @server.tool(annotations=RO)

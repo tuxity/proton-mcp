@@ -1,16 +1,15 @@
-FROM python:3.13-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN groupadd -g 10001 app && useradd -u 10001 -g app -M -s /usr/sbin/nologin app
-
-WORKDIR /app
+FROM python:3.13-alpine3.25 AS build
 COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY server.py .
+# Isolated venv, copied alone into the final image (no build leftovers, no pip cache).
+RUN python -m venv --without-pip /venv \
+ && pip --python /venv/bin/python install --no-cache-dir -r requirements.txt
+
+FROM python:3.13-alpine3.25
+ENV PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH
+RUN addgroup -g 10001 app && adduser -u 10001 -G app -H -D -s /sbin/nologin app
+COPY --from=build /venv /venv
+WORKDIR /app
+COPY --chmod=0644 server.py .
 
 USER 10001:10001
 EXPOSE 8000

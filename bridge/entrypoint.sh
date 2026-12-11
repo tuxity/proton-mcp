@@ -17,18 +17,19 @@ init_keychain() {
 }
 
 export_cert() {
-  # Copy Bridge's self-signed IMAP cert to the shared /cert volume so the MCP
-  # can pin its exact fingerprint. Only the public cert is shared, never the key.
+  # Bridge v3 keeps its self-signed IMAP cert inside the encrypted vault (no
+  # cert.pem on disk), so read it from Bridge's own loopback listener and share
+  # it on the /cert volume: the MCP pins its exact SHA-256. Public cert only.
   for _ in $(seq 1 90); do
-    cert="$(find "$HOME/.config/protonmail" -name cert.pem 2>/dev/null | head -n1 || true)"
-    if [ -n "$cert" ]; then
-      cp "$cert" /cert/cert.pem.tmp && mv /cert/cert.pem.tmp /cert/cert.pem
+    if pem="$(openssl s_client -starttls imap -connect 127.0.0.1:1143 </dev/null 2>/dev/null | openssl x509 2>/dev/null)" \
+       && [ -n "$pem" ]; then
+      printf '%s\n' "$pem" > /cert/cert.pem.tmp && mv /cert/cert.pem.tmp /cert/cert.pem
       echo "[entrypoint] exported Bridge cert for pinning"
       return 0
     fi
     sleep 2
   done
-  echo "[entrypoint] WARNING: Bridge cert.pem not found; MCP will refuse to connect" >&2
+  echo "[entrypoint] WARNING: could not read Bridge's IMAP cert; MCP will refuse to connect" >&2
 }
 
 case "${1:-run}" in
@@ -51,6 +52,9 @@ case "${1:-run}" in
     "$BRIDGE" --noninteractive &
     bridge_pid=$!
     export_cert &
+    # bash as PID 1 ignores SIGTERM unless trapped: forward it so `docker stop`
+    # shuts Bridge down cleanly instead of SIGKILL after the grace period.
+    trap 'kill -TERM "$bridge_pid" "$socat_pid" 2>/dev/null; wait "$bridge_pid" || true; exit 0' TERM INT
     # If either Bridge or socat dies, exit so Docker restarts the container.
     wait -n "$socat_pid" "$bridge_pid" || true
     echo "[entrypoint] bridge or socat exited; stopping container" >&2

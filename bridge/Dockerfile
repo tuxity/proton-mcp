@@ -1,30 +1,25 @@
 # Proton Mail Bridge, built from Proton's official source (no third-party image).
-# Proton ships no official ARM build; this compiles natively on the Pi 5 (arm64).
+# Headless (no GUI), IMAP only. Multi-arch: built natively per platform in CI.
 
-FROM golang:1.26-bookworm AS build
+FROM golang:1.26-alpine3.25 AS build
 ARG BRIDGE_VERSION=v3.27.2
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      build-essential git pkg-config libsecret-1-dev libfido2-dev libcbor-dev \
- && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache build-base git bash libsecret-dev libfido2-dev libcbor-dev
 RUN git clone --depth 1 --branch "${BRIDGE_VERSION}" https://github.com/ProtonMail/proton-bridge.git /src
 WORKDIR /src
-RUN make build-nogui
+# Proton's Makefile sets no -trimpath/-s -w: strip debug info afterwards (panics keep symbols).
+RUN make build-nogui && strip --strip-debug bridge && ./bridge --version
 
-FROM debian:bookworm-slim
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      ca-certificates pass gnupg libsecret-1-0 libfido2-1 socat procps \
- && rm -rf /var/lib/apt/lists/*
-
-# Unprivileged user; its home is the persistent volume (vault, keychain, cache).
-RUN groupadd -g 10002 bridge \
- && useradd -u 10002 -g bridge -m -d /home/bridge -s /bin/bash bridge \
- && mkdir -p /cert && chown bridge:bridge /cert
+FROM alpine:3.25
+# bash: entrypoint + pass; gnupg/pass: Bridge keychain; socat: IMAP forwarder;
+# openssl: reads Bridge's cert for pinning.
+RUN apk add --no-cache bash ca-certificates gnupg gpg-agent pass libsecret libfido2 socat openssl \
+ && addgroup -g 10002 bridge \
+ && adduser -u 10002 -G bridge -h /home/bridge -s /bin/bash -D bridge \
+ && install -d -o bridge -g bridge /cert
 
 COPY --from=build /src/bridge /opt/proton/bridge
-COPY gpgparams entrypoint.sh /opt/proton/
-RUN chmod 0755 /opt/proton/entrypoint.sh /opt/proton/bridge
+COPY --chmod=0644 gpgparams /opt/proton/
+COPY --chmod=0755 entrypoint.sh /opt/proton/
 
 USER bridge
 ENV HOME=/home/bridge
