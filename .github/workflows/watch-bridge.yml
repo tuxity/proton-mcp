@@ -1,0 +1,64 @@
+# Dependabot for Proton Bridge (not an ecosystem Dependabot knows): once a day, if Proton
+# released a newer Bridge than the one pinned in bridge/Dockerfile, open a PR that bumps it.
+# Same policy as Dependabot here: patch bumps merge automatically once ci-ok passes,
+# minor and major bumps wait for a human review.
+name: watch-bridge
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-bridge
+
+jobs:
+  bump:
+    if: github.repository == 'tuxity/proton-mcp'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write        # dispatch build on the PR branch
+      contents: write       # push the bump branch
+      pull-requests: write  # open the PR, enable auto-merge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cur="$(sed -n 's/^ARG BRIDGE_VERSION=//p' bridge/Dockerfile)"
+          new="$(gh api repos/ProtonMail/proton-bridge/releases/latest --jq .tag_name)"
+          for v in "$cur" "$new"; do
+            [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad Bridge version: $v"; exit 1; }
+          done
+          if [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -1)" = "$cur" ]; then
+            echo "Bridge $cur is the latest release"; exit 0
+          fi
+          branch="bridge/$new"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            echo "$branch already exists"; exit 0
+          fi
+
+          sed -i "s/${cur//./\\.}/$new/g" bridge/Dockerfile docker-compose.yml .env.example
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "build(deps): Bump Proton Bridge from $cur to $new"
+          git push -q origin "$branch"
+
+          pr="$(gh pr create --head "$branch" --title "build(deps): Bump Proton Bridge from $cur to $new" --body \
+            "Release notes: https://github.com/ProtonMail/proton-bridge/releases/tag/$new
+
+          Bumps the pinned Bridge in \`bridge/Dockerfile\`, \`docker-compose.yml\` and \`.env.example\`.
+          Once merged, main publishes \`proton-bridge:$new\`. To update a deployment: set
+          \`BRIDGE_VERSION=$new\` in \`.env\` (or drop it to follow the compose default), then
+          \`docker compose pull bridge && docker compose up -d bridge\`.")"
+          # A PR opened with GITHUB_TOKEN doesn't trigger pull_request workflows: run the build
+          # (and its required ci-ok check) on the branch ourselves.
+          gh workflow run build --ref "$branch"
+          if [ "${cur%.*}" = "${new%.*}" ]; then
+            gh pr merge --auto --squash "$pr"
+          else
+            echo "minor/major bump: left for review"
+          fi

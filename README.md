@@ -40,7 +40,7 @@ available too, but **off by default**.
 docker-compose.yml   bridge + proton-mail-mcp
 bridge/              Bridge compiled from Proton's official source, headless
 mail/                Proton Mail MCP server (Python, Streamable HTTP, stateless)
-.github/             multi-arch builds, daily Bridge release check, Dependabot + safe auto-merge
+.github/             multi-arch builds, Dependabot + a Bridge watcher, safe auto-merge
 ```
 
 ## Images
@@ -52,11 +52,12 @@ mail/                Proton Mail MCP server (Python, Streamable HTTP, stateless)
 `linux/amd64` + `linux/arm64`, Alpine-based, built on native runners with Docker's
 [github-builder](https://github.com/docker/github-builder), with GitHub build provenance
 attestations (`gh attestation verify oci://ghcr.io/tuxity/proton-mail-mcp:latest -R tuxity/proton-mcp`).
-New Bridge releases from [ProtonMail/proton-bridge](https://github.com/ProtonMail/proton-bridge/releases)
-are built within a day, and each one opens an issue in this repo (watch it to get notified).
-Bridge isn't a Dependabot ecosystem, so the build workflow tracks it. Dependabot tracks base images, Python dependencies and Actions; only
-patch updates of Python packages and base images merge automatically, after both images build.
-Everything else waits for review. To build your own: fork and set `IMAGE_PREFIX=ghcr.io/<you>`.
+Bridge is pinned in `bridge/Dockerfile`. Dependabot can't follow Proton's releases, so
+`watch-bridge.yml` does its job: once a day, if Proton released a newer
+[Bridge](https://github.com/ProtonMail/proton-bridge/releases), it opens a PR that bumps the pin.
+Dependabot tracks base images, Python dependencies and Actions. The same policy applies to both:
+patch updates (Bridge, Python packages, base images) merge automatically once both images build;
+everything else, Actions included, waits for review. Images are published from `main` only. To build your own: fork and set `IMAGE_PREFIX=ghcr.io/<you>`.
 
 ## Requirements
 - Docker with Compose, on any amd64 or arm64 host.
@@ -88,8 +89,9 @@ docker compose logs bridge | grep "exported Bridge cert"
 Then add `https://<your-hostname>/mcp` to your MCP client as a remote (Streamable HTTP) server.
 
 ## Update
-`docker compose pull && docker compose up -d`. For a new Bridge (announced by an issue here), bump
-`BRIDGE_VERSION` in `.env` first; Bridge is pinned so it never changes under you.
+`docker compose pull && docker compose up -d`. Bridge follows the version pinned in
+`docker-compose.yml`, unless `BRIDGE_VERSION` in `.env` overrides it. Each Bridge bump arrives as a PR
+here (watch the repo to be notified).
 After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forward follows.
 
 ## Troubleshooting
