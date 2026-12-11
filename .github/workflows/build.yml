@@ -6,7 +6,7 @@
 # official source (github.com/ProtonMail/proton-bridge).
 #   - pull_request: build only (no push), the required check for auto-merge
 #   - push to main: build + push
-#   - every 3 hours: build + push only if Proton released a new Bridge or main has
+#   - daily: build + push only if Proton released a new Bridge or main has
 #     unbuilt commits (merges made by GitHub's auto-merge don't trigger `push`);
 #     a newly built Bridge opens an issue, so deployments know to bump BRIDGE_VERSION
 #   - manual: Actions -> build -> Run workflow, or `gh workflow run build [-f bridge_version=v3.x.y]`
@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths: ["bridge/**", "mail/**", ".github/workflows/build.yml"]
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       bridge_version:
