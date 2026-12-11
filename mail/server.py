@@ -402,6 +402,8 @@ def op_read(account: str, folder: str, uid: int, max_chars: int) -> dict[str, An
         "folder": folder,
         "uid": int(uid),
         "message_id": msg.get("Message-ID"),
+        "in_reply_to": msg.get("In-Reply-To"),
+        "references": msg.get("References"),
         "date": str(msg.get("Date", "")),
         "from": str(msg.get("From", "")),
         "to": str(msg.get("To", "")),
