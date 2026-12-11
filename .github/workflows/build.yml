@@ -30,8 +30,13 @@ jobs:
       reg: ${{ steps.v.outputs.reg }}
       bridge: ${{ steps.v.outputs.bridge }}
       skip: ${{ steps.v.outputs.skip }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,7 +49,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = schedule ] && docker manifest inspect "$reg/proton-bridge:$v" >/dev/null 2>&1; then
             skip=true; echo "proton-bridge:$v already published, nothing to do"
           fi
-          { echo "reg=$reg"; echo "bridge=$v"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
+          { echo "reg=$reg"; echo "bridge=$v"; echo "skip=$skip"; echo "sha=${GITHUB_SHA::7}"; } >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -59,17 +64,32 @@ jobs:
       REG: ${{ needs.version.outputs.reg }}
       V: ${{ needs.version.outputs.bridge }}
       ARCH: ${{ matrix.arch }}
+      SHORT_SHA: ${{ needs.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
       - name: proton-bridge
-        run: |
-          docker build --build-arg BRIDGE_VERSION="$V" -t "$REG/proton-bridge:$V-$ARCH" bridge
-          docker push "$REG/proton-bridge:$V-$ARCH"
+        uses: docker/build-push-action@v7
+        with:
+          context: bridge
+          build-args: BRIDGE_VERSION=${{ env.V }}
+          tags: ${{ env.REG }}/proton-bridge:${{ env.V }}-${{ env.ARCH }}
+          push: true
+          cache-from: type=gha,scope=bridge-${{ env.ARCH }}
+          cache-to: type=gha,mode=max,scope=bridge-${{ env.ARCH }}
       - name: proton-mcp
-        run: |
-          docker build -t "$REG/proton-mcp:${GITHUB_SHA::7}-$ARCH" mcp
-          docker push "$REG/proton-mcp:${GITHUB_SHA::7}-$ARCH"
+        uses: docker/build-push-action@v7
+        with:
+          context: mcp
+          tags: ${{ env.REG }}/proton-mcp:${{ env.SHORT_SHA }}-${{ env.ARCH }}
+          push: true
+          cache-from: type=gha,scope=mcp-${{ env.ARCH }}
+          cache-to: type=gha,mode=max,scope=mcp-${{ env.ARCH }}
 
   manifest:
     needs: [version, build]
@@ -78,10 +98,16 @@ jobs:
       REG: ${{ needs.version.outputs.reg }}
       V: ${{ needs.version.outputs.bridge }}
     steps:
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
       - name: multi-arch tags
+        env:
+          s: ${{ needs.version.outputs.sha }}
         run: |
-          s="${GITHUB_SHA::7}"
           docker buildx imagetools create -t "$REG/proton-bridge:$V" -t "$REG/proton-bridge:latest" \
             "$REG/proton-bridge:$V-amd64" "$REG/proton-bridge:$V-arm64"
           docker buildx imagetools create -t "$REG/proton-mcp:$s" -t "$REG/proton-mcp:latest" \
