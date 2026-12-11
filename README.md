@@ -8,7 +8,9 @@ available too, but **off by default**.
 - **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `create_draft`.
   Optional:
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
-    `Folders/*`), `mark_email` (read, starred), `create_label` (label or folder). Nothing is deleted.
+    `Folders/*`), `mark_email` (read, starred), `create_label` (label or folder). No mail is deleted.
+    `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
+    annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
 - **Several addresses per account:** `list_accounts` returns each account's sending addresses
   (the ones found in Sent, plus optional `addresses` in `accounts.toml`); `create_draft` takes a

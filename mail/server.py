@@ -4,7 +4,8 @@ proton-mail-mcp — MCP server for Proton Mail via Proton Mail Bridge.
 Capabilities:
   - list accounts / folders, search, read messages  -> read-only (IMAP EXAMINE + BODY.PEEK)
   - create drafts                                    -> IMAP APPEND to Drafts only
-  - labels, folders, read/starred (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE, nothing is deleted
+  - labels, folders, read/starred (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE, no mail is deleted;
+                                                        delete_label removes a label (never a folder)
   - move_to_trash (ENABLE_TRASH=1)                   -> IMAP MOVE to Trash, never expunges
   - send_draft (ENABLE_SEND=1)                       -> sends an existing draft via Bridge SMTP,
                                                         only with a confirm token from a preview call
@@ -623,6 +624,16 @@ def op_create(account: str, name: str, kind: str) -> dict[str, Any]:
     return {"status": "created", "account": account, "mailbox": full}
 
 
+def op_delete_label(account: str, name: str) -> dict[str, Any]:
+    acct = get_account(account)
+    full = LABEL_PREFIX + _name(name, "name", LABEL_PREFIX)  # labels only: deleting a folder would touch its mail
+    with imap_session(acct) as conn:
+        typ, data = conn.delete(_quote(full))
+        if typ != "OK":
+            raise ValueError(f"No se pudo borrar {full!r} (¿existe?): {data!r}")
+    return {"status": "deleted", "account": account, "mailbox": full}
+
+
 def _send_mac(account: str, uid: int, digest: str, exp: int) -> str:
     return hmac.new(_SEND_KEY, f"{account}|{uid}|{digest}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -701,7 +712,12 @@ server = MCPServer(
     instructions=(
         "Acceso a los buzones de Proton Mail del usuario vía Proton Bridge. Puedes listar, buscar y leer correos "
         "y crear borradores. "
-        + ("Puedes etiquetar, mover a carpetas/archivo y marcar leído/destacado. " if ENABLE_ORGANIZE else "")
+        + (
+            "Puedes etiquetar, mover a carpetas/archivo, marcar leído/destacado y borrar etiquetas "
+            "(confirma antes con el usuario). "
+            if ENABLE_ORGANIZE
+            else ""
+        )
         + ("Puedes mover correos a la papelera (recuperable). " if ENABLE_TRASH else "No puedes borrar. ")
         + (
             "Puedes enviar un borrador existente, solo tras mostrar la vista previa y con aprobación explícita "
@@ -847,6 +863,14 @@ if ENABLE_ORGANIZE:
 
 
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+
+if ENABLE_ORGANIZE:
+
+    @server.tool(annotations=DESTRUCTIVE)
+    async def delete_label(account: str, name: str) -> dict[str, Any]:
+        """Borra una etiqueta (Labels/<name>) de Proton Mail. Los correos no se borran: solo pierden esa etiqueta.
+        No borra carpetas. Irreversible: confirma con el usuario el nombre exacto antes de llamarla."""
+        return await _run("delete_label", account, op_delete_label, account, name)
 
 if ENABLE_TRASH:
 
