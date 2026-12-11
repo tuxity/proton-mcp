@@ -6,8 +6,9 @@
 # official source (github.com/ProtonMail/proton-bridge).
 #   - pull_request: build only (no push), the required check for auto-merge
 #   - push to main: build + push
-#   - daily: build + push only if Proton released a new Bridge or main has
-#     unbuilt commits (merges made by GitHub's auto-merge don't trigger `push`)
+#   - every 3 hours: build + push only if Proton released a new Bridge or main has
+#     unbuilt commits (merges made by GitHub's auto-merge don't trigger `push`);
+#     a newly built Bridge opens an issue, so deployments know to bump BRIDGE_VERSION
 #   - manual: Actions -> build -> Run workflow, or `gh workflow run build [-f bridge_version=v3.x.y]`
 name: build
 on:
@@ -16,7 +17,7 @@ on:
     branches: [main]
     paths: ["bridge/**", "mail/**", ".github/workflows/build.yml"]
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "17 */3 * * *"
   workflow_dispatch:
     inputs:
       bridge_version:
@@ -40,6 +41,7 @@ jobs:
       bridge: ${{ steps.v.outputs.bridge }}
       image-prefix: ${{ steps.v.outputs.prefix }}
       skip: ${{ steps.v.outputs.skip }}
+      new-bridge: ${{ steps.v.outputs.new_bridge }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -54,13 +56,13 @@ jobs:
           prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           v="${INPUT_VERSION:-$(gh api repos/ProtonMail/proton-bridge/releases/latest --jq .tag_name)}"
           [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad Bridge version: $v"; exit 1; }
-          skip=false
-          if [ "$GITHUB_EVENT_NAME" = schedule ] \
-             && docker manifest inspect "$prefix/proton-bridge:$v" >/dev/null 2>&1 \
+          skip=false new_bridge=true
+          docker manifest inspect "$prefix/proton-bridge:$v" >/dev/null 2>&1 && new_bridge=false
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$new_bridge" = false ] \
              && docker manifest inspect "$prefix/proton-mail-mcp:sha-${GITHUB_SHA::7}" >/dev/null 2>&1; then
             skip=true; echo "Bridge $v and commit ${GITHUB_SHA::7} already published, nothing to do"
           fi
-          { echo "prefix=$prefix"; echo "bridge=$v"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
+          { echo "prefix=$prefix"; echo "bridge=$v"; echo "skip=$skip"; echo "new_bridge=$new_bridge"; } >> "$GITHUB_OUTPUT"
 
   bridge:
     needs: version
@@ -164,6 +166,28 @@ jobs:
           subject-name: ${{ needs.version.outputs.image-prefix }}/${{ matrix.image }}
           subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mail.outputs.digest }}
           push-to-registry: true
+
+  # A Bridge version published for the first time: open an issue (GitHub notifies watchers).
+  notify:
+    needs: [version, attest]
+    if: github.event_name != 'pull_request' && needs.version.outputs.new-bridge == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.version.outputs.bridge }}
+          IMAGE: ${{ needs.version.outputs.image-prefix }}/proton-bridge
+        run: |
+          title="Proton Bridge $V is built"
+          gh issue list --state all --search "\"$title\" in:title" --json title --jq '.[].title' | grep -qxF "$title" && exit 0
+          gh issue create --title "$title" --body "\`$IMAGE:$V\` is published (amd64 + arm64).
+
+          Release notes: https://github.com/ProtonMail/proton-bridge/releases/tag/$V
+
+          To update a deployment: set \`BRIDGE_VERSION=$V\` in \`.env\`, then \`docker compose pull bridge && docker compose up -d bridge\`."
 
   # Single required status check for branch protection / Dependabot auto-merge.
   ci-ok:

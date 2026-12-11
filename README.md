@@ -20,8 +20,8 @@ available too, but **off by default**.
   settings. Bridge only speaks IMAP/SMTP, so no tool here can create a forwarding rule.
 - **Read-only by default:** IMAP `EXAMINE` + `BODY.PEEK` (nothing is marked as read); drafts via
   IMAP `APPEND`. With sending off, Bridge's SMTP port is not even reachable from the MCP.
-- **Safe writes when enabled:** both tools are annotated as destructive, so clients ask before each
-  call. `move_to_trash` never expunges (always recoverable). `send_draft` only sends a draft that
+- **Safe writes when enabled:** `move_to_trash`, `send_draft` and `delete_label` are annotated as
+  destructive, so clients ask before each call. `move_to_trash` never expunges (always recoverable). `send_draft` only sends a draft that
   already exists, in two steps: a preview with a confirm token, then the send. The token is bound to
   the draft's exact content, expires after 10 minutes and works once (once sent, the draft leaves Drafts).
   The token stops blind or changed-draft sends, but the model can read it: **the human check is
@@ -40,7 +40,7 @@ available too, but **off by default**.
 docker-compose.yml   bridge + proton-mail-mcp
 bridge/              Bridge compiled from Proton's official source, headless
 mail/                Proton Mail MCP server (Python, Streamable HTTP, stateless)
-.github/             multi-arch builds, daily Bridge release check, Dependabot + safe auto-merge
+.github/             multi-arch builds, Bridge release check every 3 h, Dependabot + safe auto-merge
 ```
 
 ## Images
@@ -53,7 +53,8 @@ mail/                Proton Mail MCP server (Python, Streamable HTTP, stateless)
 [github-builder](https://github.com/docker/github-builder), with GitHub build provenance
 attestations (`gh attestation verify oci://ghcr.io/tuxity/proton-mail-mcp:latest -R tuxity/proton-mcp`).
 New Bridge releases from [ProtonMail/proton-bridge](https://github.com/ProtonMail/proton-bridge/releases)
-are built within a day. Dependabot tracks base images, Python dependencies and Actions; only
+are built within 3 hours, and each one opens an issue in this repo (watch it to get notified).
+Bridge isn't a Dependabot ecosystem, so the build workflow tracks it. Dependabot tracks base images, Python dependencies and Actions; only
 patch updates of Python packages and base images merge automatically, after both images build.
 Everything else waits for review. To build your own: fork and set `IMAGE_PREFIX=ghcr.io/<you>`.
 
@@ -76,7 +77,7 @@ curl -fsS $base/secrets/accounts.toml.example -o secrets/accounts.toml
 
 docker network create edge                  # once, unless your proxy's network already exists
 docker compose pull
-docker compose run --rm bridge init         # interactive: login (per account), info, exit
+docker compose run --rm bridge init         # interactive: login (per account), info, telemetry disable, exit
 # put the IMAP credentials shown by `info` in secrets/accounts.toml, then:
 sudo chown 10001:10001 secrets/accounts.toml && sudo chmod 400 secrets/accounts.toml
 
@@ -87,7 +88,8 @@ docker compose logs bridge | grep "exported Bridge cert"
 Then add `https://<your-hostname>/mcp` to your MCP client as a remote (Streamable HTTP) server.
 
 ## Update
-`docker compose pull && docker compose up -d` (bump `BRIDGE_VERSION` in `.env` for a new Bridge).
+`docker compose pull && docker compose up -d`. For a new Bridge (announced by an issue here), bump
+`BRIDGE_VERSION` in `.env` first; Bridge is pinned so it never changes under you.
 After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forward follows.
 
 ## Troubleshooting
