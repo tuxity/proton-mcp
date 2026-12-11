@@ -113,7 +113,7 @@ After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forwar
 ## Troubleshooting
 - 403 from the MCP although the proxy let you in: `docker compose logs proton-mail-mcp` shows
   "missing <header> header", "invalid JWT (…)" or "email claim not allowed (claims present: …)".
-- "El certificado de Bridge no coincide con el pin": `docker compose restart bridge` re-exports it.
+- "Bridge's certificate does not match the pin": `docker compose restart bridge` re-exports it.
 - Bridge asks to log in again (Proton session expired): rerun `docker compose run --rm bridge init`.
 - Drafts or Trash folder has another name: set `DRAFTS_FOLDER` / `TRASH_FOLDER` on `proton-mail-mcp`.
 - `get_thread` can't open All Mail: in `bridge init`, run `all-mail-visibility show`.
