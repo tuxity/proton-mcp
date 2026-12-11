@@ -2,12 +2,12 @@ name: proton-mcp
 
 # Network layout (least privilege):
 #   bridge-out : Bridge -> internet (Proton API). Nothing else on it.
-#   mail       : internal-only. proton-mcp -> bridge:2143 (IMAP). No SMTP forwarded.
-#   edge       : external network shared with your Cloudflare Tunnel connector
-#                (cloudflared -> proton-mcp:8000), plus egress for proton-mcp to
-#                fetch Cloudflare Access JWKS. Name: EDGE_NETWORK (default "edge").
-# No ports are published on the Pi.
-# Images are built by GitHub Actions (.github/workflows/build.yml) and pulled from GHCR.
+#   mail       : internal-only. proton-mcp -> bridge:2143 (IMAP), and bridge:2025
+#                (SMTP) only when ENABLE_SEND=1.
+#   edge       : external network shared with whatever exposes the MCP (reverse proxy,
+#                tunnel connector...) -> proton-mcp:8000, plus egress for proton-mcp to
+#                fetch the JWKS. Name: EDGE_NETWORK (default "edge").
+# No ports are published.
 
 services:
   bridge:
@@ -16,6 +16,8 @@ services:
     volumes:
       - bridge-data:/home/bridge
       - bridge-cert:/cert
+    environment:
+      EXPOSE_SMTP: ${ENABLE_SEND:-0}
     networks: [bridge-out, mail]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -30,12 +32,18 @@ services:
     environment:
       BRIDGE_HOST: bridge
       BRIDGE_IMAP_PORT: "2143"
+      BRIDGE_SMTP_PORT: "2025"
       BRIDGE_CERT: /cert/cert.pem
       ACCOUNTS_FILE: /run/secrets/accounts
       PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME}
-      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN}
-      CF_ACCESS_AUD: ${CF_ACCESS_AUD}
-      ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      AUTH_JWT_HEADER: ${AUTH_JWT_HEADER}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL}
+      AUTH_ISSUER: ${AUTH_ISSUER}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      ENABLE_TRASH: ${ENABLE_TRASH:-0}
+      ENABLE_SEND: ${ENABLE_SEND:-0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     secrets: [accounts]
     volumes:

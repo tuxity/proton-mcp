@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proton Bridge container entrypoint.
 #   init : one-time keychain setup + interactive CLI to `login` your accounts
-#   run  : headless Bridge + IMAP-only forwarder + cert export for pinning
+#   run  : headless Bridge + IMAP forwarder (+ SMTP if EXPOSE_SMTP=1) + cert export for pinning
 set -euo pipefail
 
 BRIDGE=/opt/proton/bridge
@@ -46,17 +46,22 @@ case "${1:-run}" in
   run)
     init_keychain
     # Bridge only accepts connections from 127.0.0.1; socat makes the forwarded
-    # connection appear local. ONLY IMAP is forwarded; SMTP (1025) stays loopback.
+    # connection appear local. IMAP always; SMTP only with EXPOSE_SMTP=1 (send_draft).
     socat TCP-LISTEN:2143,fork,reuseaddr TCP:127.0.0.1:1143 &
-    socat_pid=$!
+    fwd_pids=($!)
+    if [ "${EXPOSE_SMTP:-0}" = 1 ]; then
+      socat TCP-LISTEN:2025,fork,reuseaddr TCP:127.0.0.1:1025 &
+      fwd_pids+=($!)
+      echo "[entrypoint] SMTP forwarded on :2025 (EXPOSE_SMTP=1)"
+    fi
     "$BRIDGE" --noninteractive &
     bridge_pid=$!
     export_cert &
     # bash as PID 1 ignores SIGTERM unless trapped: forward it so `docker stop`
     # shuts Bridge down cleanly instead of SIGKILL after the grace period.
-    trap 'kill -TERM "$bridge_pid" "$socat_pid" 2>/dev/null; wait "$bridge_pid" || true; exit 0' TERM INT
-    # If either Bridge or socat dies, exit so Docker restarts the container.
-    wait -n "$socat_pid" "$bridge_pid" || true
+    trap 'kill -TERM "$bridge_pid" "${fwd_pids[@]}" 2>/dev/null; wait "$bridge_pid" || true; exit 0' TERM INT
+    # If Bridge or a forwarder dies, exit so Docker restarts the container.
+    wait -n "${fwd_pids[@]}" "$bridge_pid" || true
     echo "[entrypoint] bridge or socat exited; stopping container" >&2
     exit 1
     ;;
