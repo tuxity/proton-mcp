@@ -15,6 +15,8 @@ available too, but **off by default**.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
 - **Editing drafts:** `update_draft` changes recipients, subject, body, sender or attachments. IMAP
   can't edit in place, so it saves a new version and moves the old one to Trash (recoverable).
+- **Search:** sender, recipient, subject, text, dates, unread, starred and minimum size
+  (`search_emails`), in any folder or label.
 - **Conversations:** `get_thread` returns every message of an email's thread (sent ones included),
   oldest first, matched on Message-ID/References in All Mail (Bridge has no IMAP THREAD).
 - **Replies and forwards:** `create_draft` with `reply_to_uid` threads the reply; with `forward_uid`

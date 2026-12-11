@@ -308,6 +308,9 @@ def op_search(
     before: str | None,
     unread_only: bool,
     limit: int,
+    to: str | None = None,
+    starred_only: bool = False,
+    larger_than_kb: int | None = None,
 ) -> list[dict[str, Any]]:
     acct = get_account(account)
     limit = max(1, min(limit, MAX_RESULTS))
@@ -321,7 +324,11 @@ def op_search(
         criteria += ["BEFORE", _imap_date(before)]
     if unread_only:
         criteria.append("UNSEEN")
-    for key, value in (("FROM", from_), ("SUBJECT", subject)):
+    if starred_only:
+        criteria.append("FLAGGED")
+    if larger_than_kb:
+        criteria += ["LARGER", str(max(0, int(larger_than_kb)) * 1024)]
+    for key, value in (("FROM", from_), ("SUBJECT", subject), ("TO", to)):
         if value:
             _check_safe(value, key)
             if value.isascii():
@@ -1134,11 +1141,16 @@ async def search_emails(
     before: str | None = None,
     unread_only: bool = False,
     limit: int = 20,
+    to: str | None = None,
+    starred_only: bool = False,
+    larger_than_kb: int | None = None,
 ) -> list[dict[str, Any]]:
     """Busca correos (más recientes primero). Fechas en formato YYYY-MM-DD. Sin filtros = los últimos `limit`.
+    Filtros: remitente (from_), destinatario (to), asunto, texto, fechas, no leídos, destacados, tamaño mínimo.
     Devuelve encabezados y el UID para usar con read_email. No marca nada como leído."""
     return await _run(
-        "search_emails", account, op_search, account, folder, from_, subject, text, since, before, unread_only, limit
+        "search_emails", account, op_search,
+        account, folder, from_, subject, text, since, before, unread_only, limit, to, starred_only, larger_than_kb,
     )
 
 
