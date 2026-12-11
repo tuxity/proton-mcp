@@ -6,8 +6,8 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker           # base images: golang, alpine, python
-    directories: [/bridge, /mcp]
+    directories: [/bridge, /mail]
     schedule: { interval: weekly }
-  - package-ecosystem: pip              # mcp/requirements.txt
-    directory: /mcp
+  - package-ecosystem: pip              # mail/requirements.txt
+    directory: /mail
     schedule: { interval: weekly }

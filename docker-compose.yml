@@ -2,10 +2,10 @@ name: proton-mcp
 
 # Network layout (least privilege):
 #   bridge-out : Bridge -> internet (Proton API). Nothing else on it.
-#   mail       : internal-only. proton-mcp -> bridge:2143 (IMAP), and bridge:2025
+#   mail       : internal-only. proton-mail-mcp -> bridge:2143 (IMAP), and bridge:2025
 #                (SMTP) only when ENABLE_SEND=1.
 #   edge       : external network shared with whatever exposes the MCP (reverse proxy,
-#                tunnel connector...) -> proton-mcp:8000, plus egress for proton-mcp to
+#                tunnel connector...) -> proton-mail-mcp:8000, plus egress for proton-mail-mcp to
 #                fetch the JWKS. Name: EDGE_NETWORK (default "edge").
 # No ports are published.
 
@@ -23,8 +23,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 30s
 
-  proton-mcp:
-    image: ${IMAGE_PREFIX:-ghcr.io/tuxity}/proton-mcp:${MCP_VERSION:-latest}
+  proton-mail-mcp:
+    image: ${IMAGE_PREFIX:-ghcr.io/tuxity}/proton-mail-mcp:${MAIL_MCP_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       bridge:
@@ -42,6 +42,7 @@ services:
       AUTH_ISSUER: ${AUTH_ISSUER}
       AUTH_AUDIENCE: ${AUTH_AUDIENCE}
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      ENABLE_ORGANIZE: ${ENABLE_ORGANIZE:-0}
       ENABLE_TRASH: ${ENABLE_TRASH:-0}
       ENABLE_SEND: ${ENABLE_SEND:-0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

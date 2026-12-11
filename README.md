@@ -1,11 +1,17 @@
 # proton-mcp
 
-Remote [MCP](https://modelcontextprotocol.io) server for Proton Mail, through Proton Mail Bridge.
-Any MCP client can search and read your mail and write drafts. Moving mail to the trash and sending
-drafts are available too, but **off by default** and behind a confirmation step.
+Remote [MCP](https://modelcontextprotocol.io) servers for Proton services. Today: **Proton Mail**,
+through Proton Mail Bridge (Proton Drive is planned). Any MCP client can search and read your mail
+and write drafts. Organizing (labels, folders, read/starred), moving to trash and sending drafts are
+available too, but **off by default**.
 
-- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `create_draft`;
-  optional `move_to_trash` (`ENABLE_TRASH=1`) and `send_draft` (`ENABLE_SEND=1`).
+- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `create_draft`.
+  Optional:
+  - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
+    `Folders/*`), `mark_email` (read, starred), `create_label` (label or folder). Nothing is deleted.
+  - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Not reachable through Bridge:** Proton's filters (Sieve), auto-forwarding and other account
+  settings. Bridge only speaks IMAP/SMTP, so no tool here can create a forwarding rule.
 - **Read-only by default:** IMAP `EXAMINE` + `BODY.PEEK` (nothing is marked as read); drafts via
   IMAP `APPEND`. With sending off, Bridge's SMTP port is not even reachable from the MCP.
 - **Safe writes when enabled:** both tools are annotated as destructive, so clients ask before each
@@ -25,9 +31,9 @@ drafts are available too, but **off by default** and behind a confirmation step.
   `no-new-privileges`, segmented networks (Bridge's internet access is separate from the MCP's).
 
 ```
-docker-compose.yml   bridge + proton-mcp
+docker-compose.yml   bridge + proton-mail-mcp
 bridge/              Bridge compiled from Proton's official source, headless
-mcp/                 MCP server (Python, Streamable HTTP, stateless)
+mail/                Proton Mail MCP server (Python, Streamable HTTP, stateless)
 .github/             multi-arch builds, daily Bridge release check, Dependabot + safe auto-merge
 ```
 
@@ -35,11 +41,11 @@ mcp/                 MCP server (Python, Streamable HTTP, stateless)
 | Image | Tags |
 |---|---|
 | `ghcr.io/tuxity/proton-bridge` | `<bridge version>` (e.g. `v3.27.2`), `latest` |
-| `ghcr.io/tuxity/proton-mcp` | `sha-<commit>`, `latest` |
+| `ghcr.io/tuxity/proton-mail-mcp` | `sha-<commit>`, `latest` |
 
 `linux/amd64` + `linux/arm64`, Alpine-based, built on native runners with Docker's
 [github-builder](https://github.com/docker/github-builder), with GitHub build provenance
-attestations (`gh attestation verify oci://ghcr.io/tuxity/proton-mcp:latest -R tuxity/proton-mcp`).
+attestations (`gh attestation verify oci://ghcr.io/tuxity/proton-mail-mcp:latest -R tuxity/proton-mcp`).
 New Bridge releases from [ProtonMail/proton-bridge](https://github.com/ProtonMail/proton-bridge/releases)
 are built within a day. Dependabot tracks base images, Python dependencies and Actions; only
 patch updates of Python packages and base images merge automatically, after both images build.
@@ -49,7 +55,7 @@ Everything else waits for review. To build your own: fork and set `IMAGE_PREFIX=
 - Docker with Compose, on any amd64 or arm64 host.
 - A paid Proton plan (Bridge requires it).
 - An authenticating proxy or tunnel that forwards `https://<your-hostname>` to
-  `http://proton-mcp:8000` and adds a signed JWT header to each request. Its container joins the
+  `http://proton-mail-mcp:8000` and adds a signed JWT header to each request. Its container joins the
   external Docker network named by `EDGE_NETWORK` (default `edge`).
 
 ## Deploy
@@ -79,10 +85,10 @@ Then add `https://<your-hostname>/mcp` to your MCP client as a remote (Streamabl
 After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forward follows.
 
 ## Troubleshooting
-- 403 from the MCP although the proxy let you in: `docker compose logs proton-mcp` shows
+- 403 from the MCP although the proxy let you in: `docker compose logs proton-mail-mcp` shows
   "missing <header> header", "invalid JWT (…)" or "email claim not allowed (claims present: …)".
 - "El certificado de Bridge no coincide con el pin": `docker compose restart bridge` re-exports it.
 - Bridge asks to log in again (Proton session expired): rerun `docker compose run --rm bridge init`.
-- Drafts or Trash folder has another name: set `DRAFTS_FOLDER` / `TRASH_FOLDER` on `proton-mcp`.
+- Drafts or Trash folder has another name: set `DRAFTS_FOLDER` / `TRASH_FOLDER` on `proton-mail-mcp`.
 
 Local testing without a proxy: `DANGEROUSLY_DISABLE_AUTH=1`, against a test IMAP server only.

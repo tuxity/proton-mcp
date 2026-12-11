@@ -1,13 +1,14 @@
 """
-proton-mcp — MCP server for Proton Mail via Proton Mail Bridge.
+proton-mail-mcp — MCP server for Proton Mail via Proton Mail Bridge.
 
 Capabilities:
   - list accounts / folders, search, read messages  -> read-only (IMAP EXAMINE + BODY.PEEK)
   - create drafts                                    -> IMAP APPEND to Drafts only
+  - labels, folders, read/starred (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE, nothing is deleted
   - move_to_trash (ENABLE_TRASH=1)                   -> IMAP MOVE to Trash, never expunges
   - send_draft (ENABLE_SEND=1)                       -> sends an existing draft via Bridge SMTP,
                                                         only with a confirm token from a preview call
-Both write tools are off by default: the server is read-only + drafts unless enabled.
+All write tools are off by default: the server is read-only + drafts unless enabled.
 
 Auth: every request must carry a JWT signed by the authenticating proxy in front of
 this server (header, JWKS URL, issuer and audience are configurable); signature, aud,
@@ -51,8 +52,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
-log = logging.getLogger("proton-mcp")
-audit = logging.getLogger("proton-mcp.audit")
+log = logging.getLogger("proton-mail-mcp")
+audit = logging.getLogger("proton-mail-mcp.audit")
 
 # ---------------------------------------------------------------- config
 BRIDGE_HOST = os.environ.get("BRIDGE_HOST", "bridge")
@@ -64,6 +65,7 @@ DRAFTS_FOLDER = os.environ.get("DRAFTS_FOLDER", "Drafts")
 TRASH_FOLDER = os.environ.get("TRASH_FOLDER", "Trash")
 ENABLE_TRASH = os.environ.get("ENABLE_TRASH") == "1"
 ENABLE_SEND = os.environ.get("ENABLE_SEND") == "1"
+ENABLE_ORGANIZE = os.environ.get("ENABLE_ORGANIZE") == "1"
 TLS_GROUPS = os.environ.get("BRIDGE_TLS_GROUPS", "X25519MLKEM768")  # OpenSSL group list for MCP <-> Bridge
 
 def _csv(name: str, default: str = "") -> list[str]:
@@ -490,6 +492,84 @@ def op_move_to_trash(account: str, folder: str, uid: int) -> dict[str, Any]:
     }
 
 
+# Bridge maps Proton labels to "Labels/<name>" and custom folders to "Folders/<name>".
+LABEL_PREFIX, FOLDER_PREFIX = "Labels/", "Folders/"
+MOVE_TARGETS = {"INBOX", "Archive", "Spam"}  # plus Folders/*; Trash only via move_to_trash
+
+
+def _name(value: str, field: str) -> str:
+    value = _check_safe(value.strip(), field)
+    if not value or "/" in value or len(value) > 100:
+        raise ValueError(f"{field}: nombre inválido {value!r} (sin '/', 1-100 caracteres)")
+    return value
+
+
+def op_label(account: str, folder: str, uid: int, label: str) -> dict[str, Any]:
+    acct = get_account(account)
+    dest = LABEL_PREFIX + _name(label, "label")
+    with imap_session(acct) as conn:
+        _select_readonly(conn, folder)
+        _fetch_one(conn, uid, "(UID)", folder)
+        typ, data = conn.uid("COPY", str(int(uid)), _quote(dest))  # copy into a label mailbox = add label
+        if typ != "OK":
+            raise ValueError(f"No se pudo etiquetar con {label!r} (¿existe? usa create_label): {data!r}")
+    return {"status": "labeled", "account": account, "folder": folder, "uid": int(uid), "label": label}
+
+
+def op_unlabel(account: str, label: str, uid: int) -> dict[str, Any]:
+    acct = get_account(account)
+    folder = LABEL_PREFIX + _name(label, "label")  # only ever expunge inside Labels/: removes the label, not the mail
+    with imap_session(acct) as conn:
+        _select_readonly(conn, folder, readonly=False)
+        _fetch_one(conn, uid, "(UID)", folder)
+        for cmd in (("STORE", str(int(uid)), "+FLAGS.SILENT", "(\\Deleted)"), ("EXPUNGE", str(int(uid)))):
+            typ, data = conn.uid(*cmd)
+            if typ != "OK":
+                raise RuntimeError(f"{cmd[0]} en {folder!r} falló: {data!r}")
+    return {"status": "unlabeled", "account": account, "label": label, "uid": int(uid)}
+
+
+def op_move(account: str, folder: str, uid: int, to_folder: str) -> dict[str, Any]:
+    acct = get_account(account)
+    _check_safe(to_folder, "to_folder")
+    if to_folder.startswith(FOLDER_PREFIX):
+        _name(to_folder[len(FOLDER_PREFIX):], "to_folder")
+    elif to_folder not in MOVE_TARGETS:
+        raise ValueError(f"Destino no permitido {to_folder!r}: usa INBOX, Archive, Spam o Folders/<nombre>")
+    with imap_session(acct) as conn:
+        _select_readonly(conn, folder, readonly=False)
+        _fetch_one(conn, uid, "(UID)", folder)
+        _move(conn, uid, to_folder)
+    return {"status": "moved", "account": account, "from": folder, "to": to_folder, "uid": int(uid)}
+
+
+def op_set_flags(account: str, folder: str, uid: int, read: bool | None, starred: bool | None) -> dict[str, Any]:
+    acct = get_account(account)
+    changes = [(f, v) for f, v in (("\\Seen", read), ("\\Flagged", starred)) if v is not None]
+    if not changes:
+        raise ValueError("Indica read y/o starred")
+    with imap_session(acct) as conn:
+        _select_readonly(conn, folder, readonly=False)
+        _fetch_one(conn, uid, "(UID)", folder)
+        for flag, on in changes:
+            typ, data = conn.uid("STORE", str(int(uid)), "+FLAGS.SILENT" if on else "-FLAGS.SILENT", f"({flag})")
+            if typ != "OK":
+                raise RuntimeError(f"STORE falló: {data!r}")
+    return {"status": "updated", "account": account, "folder": folder, "uid": int(uid), "read": read, "starred": starred}
+
+
+def op_create(account: str, name: str, kind: str) -> dict[str, Any]:
+    acct = get_account(account)
+    if kind not in ("label", "folder"):
+        raise ValueError("kind debe ser 'label' o 'folder'")
+    full = (LABEL_PREFIX if kind == "label" else FOLDER_PREFIX) + _name(name, "name")
+    with imap_session(acct) as conn:
+        typ, data = conn.create(_quote(full))
+        if typ != "OK":
+            raise ValueError(f"No se pudo crear {full!r}: {data!r}")
+    return {"status": "created", "account": account, "mailbox": full}
+
+
 def _send_mac(account: str, uid: int, digest: str, exp: int) -> str:
     return hmac.new(_SEND_KEY, f"{account}|{uid}|{digest}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -562,6 +642,7 @@ server = MCPServer(
     instructions=(
         "Acceso a los buzones de Proton Mail del usuario vía Proton Bridge. Puedes listar, buscar y leer correos "
         "y crear borradores. "
+        + ("Puedes etiquetar, mover a carpetas/archivo y marcar leído/destacado. " if ENABLE_ORGANIZE else "")
         + ("Puedes mover correos a la papelera (recuperable). " if ENABLE_TRASH else "No puedes borrar. ")
         + (
             "Puedes enviar un borrador existente, solo tras mostrar la vista previa y con aprobación explícita "
@@ -656,6 +737,40 @@ async def create_draft(
     )
 
 
+ORGANIZE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+if ENABLE_ORGANIZE:
+
+    @server.tool(annotations=ORGANIZE)
+    async def label_email(account: str, uid: int, label: str, folder: str = "INBOX") -> dict[str, Any]:
+        """Añade una etiqueta (label) de Proton a un correo. La etiqueta debe existir (ver list_folders: Labels/...)."""
+        return await _run("label_email", account, op_label, account, folder, uid, label)
+
+    @server.tool(annotations=ORGANIZE)
+    async def unlabel_email(account: str, label: str, uid: int) -> dict[str, Any]:
+        """Quita una etiqueta. OJO: uid es el del correo DENTRO de la carpeta Labels/<label>
+        (búscalo con search_emails folder='Labels/<label>'). El correo no se borra."""
+        return await _run("unlabel_email", account, op_unlabel, account, label, uid)
+
+    @server.tool(annotations=ORGANIZE)
+    async def move_email(account: str, uid: int, to_folder: str, folder: str = "INBOX") -> dict[str, Any]:
+        """Mueve un correo a INBOX, Archive, Spam o una carpeta propia 'Folders/<nombre>'.
+        Para la papelera usa move_to_trash; para etiquetas, label_email."""
+        return await _run("move_email", account, op_move, account, folder, uid, to_folder)
+
+    @server.tool(annotations=ORGANIZE)
+    async def mark_email(
+        account: str, uid: int, folder: str = "INBOX", read: bool | None = None, starred: bool | None = None
+    ) -> dict[str, Any]:
+        """Marca un correo como leído/no leído (read) y/o destacado/no destacado (starred)."""
+        return await _run("mark_email", account, op_set_flags, account, folder, uid, read, starred)
+
+    @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
+    async def create_label(account: str, name: str, kind: str = "label") -> dict[str, Any]:
+        """Crea una etiqueta (kind='label') o carpeta (kind='folder') nueva en Proton Mail. Sin '/'."""
+        return await _run("create_label", account, op_create, account, name, kind)
+
+
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
 
 if ENABLE_TRASH:
@@ -738,14 +853,14 @@ def build_app():
         raise SystemExit(f"Faltan variables obligatorias: {', '.join(missing)}")
     if DISABLE_AUTH:
         log.warning("!!! DANGEROUSLY_DISABLE_AUTH=1 — solo para pruebas locales !!!")
-    log.info("write tools: move_to_trash=%s send_draft=%s", ENABLE_TRASH, ENABLE_SEND)
+    log.info("write tools: organize=%s move_to_trash=%s send_draft=%s", ENABLE_ORGANIZE, ENABLE_TRASH, ENABLE_SEND)
     app = server.streamable_http_app(
         stateless_http=True,
         json_response=True,
         host="0.0.0.0",
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
-            allowed_hosts=[PUBLIC_HOSTNAME, "proton-mcp:8000", "localhost:8000", "127.0.0.1:8000"],
+            allowed_hosts=[PUBLIC_HOSTNAME, "proton-mail-mcp:8000", "localhost:8000", "127.0.0.1:8000"],
             allowed_origins=[f"https://{PUBLIC_HOSTNAME}", *ALLOWED_ORIGINS],
         ),
     )

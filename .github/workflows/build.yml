@@ -14,7 +14,7 @@ on:
   pull_request:   # every PR, so the required ci-ok check always reports
   push:
     branches: [main]
-    paths: ["bridge/**", "mcp/**", ".github/workflows/build.yml"]
+    paths: ["bridge/**", "mail/**", ".github/workflows/build.yml"]
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
@@ -57,7 +57,7 @@ jobs:
           skip=false
           if [ "$GITHUB_EVENT_NAME" = schedule ] \
              && docker manifest inspect "$prefix/proton-bridge:$v" >/dev/null 2>&1 \
-             && docker manifest inspect "$prefix/proton-mcp:sha-${GITHUB_SHA::7}" >/dev/null 2>&1; then
+             && docker manifest inspect "$prefix/proton-mail-mcp:sha-${GITHUB_SHA::7}" >/dev/null 2>&1; then
             skip=true; echo "Bridge $v and commit ${GITHUB_SHA::7} already published, nothing to do"
           fi
           { echo "prefix=$prefix"; echo "bridge=$v"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
@@ -90,7 +90,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-  mcp:
+  mail:
     needs: version
     if: needs.version.outputs.skip != 'true'
     uses: docker/github-builder/.github/workflows/build.yml@484676bccc2a2e573625b1b506d935e1224ee334 # v1.21.0
@@ -101,13 +101,13 @@ jobs:
     with:
       output: image
       push: ${{ github.event_name != 'pull_request' }}
-      context: mcp
+      context: mail
       platforms: linux/amd64,linux/arm64
       cache: true
       cache-mode: max
       sign: "false"   # cosign -> GHCR is rejected; see the attest job
       set-meta-labels: true
-      meta-images: ${{ needs.version.outputs.image-prefix }}/proton-mcp
+      meta-images: ${{ needs.version.outputs.image-prefix }}/proton-mail-mcp
       meta-tags: |
         type=sha,format=short,prefix=sha-
         type=raw,value=latest
@@ -118,7 +118,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
   attest:
-    needs: [version, bridge, mcp]
+    needs: [version, bridge, mail]
     if: github.event_name != 'pull_request' && needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -130,7 +130,7 @@ jobs:
       matrix:
         include:
           - { image: proton-bridge, job: bridge }
-          - { image: proton-mcp, job: mcp }
+          - { image: proton-mail-mcp, job: mail }
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -143,7 +143,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.version.outputs.image-prefix }}/${{ matrix.image }}
-          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mcp.outputs.digest }}
+          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mail.outputs.digest }}
           push-to-registry: true
       - run: sleep 30
         if: steps.try1.outcome == 'failure'
@@ -153,7 +153,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.version.outputs.image-prefix }}/${{ matrix.image }}
-          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mcp.outputs.digest }}
+          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mail.outputs.digest }}
           push-to-registry: true
       - run: sleep 60
         if: steps.try2.outcome == 'failure'
@@ -162,17 +162,17 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ needs.version.outputs.image-prefix }}/${{ matrix.image }}
-          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mcp.outputs.digest }}
+          subject-digest: ${{ matrix.job == 'bridge' && needs.bridge.outputs.digest || needs.mail.outputs.digest }}
           push-to-registry: true
 
   # Single required status check for branch protection / Dependabot auto-merge.
   ci-ok:
     if: always()
-    needs: [version, bridge, mcp, attest]
+    needs: [version, bridge, mail, attest]
     runs-on: ubuntu-latest
     steps:
       - env:
-          RESULTS: ${{ needs.version.result }} ${{ needs.bridge.result }} ${{ needs.mcp.result }}
+          RESULTS: ${{ needs.version.result }} ${{ needs.bridge.result }} ${{ needs.mail.result }}
           ATTEST: ${{ needs.attest.result }}
           EVENT: ${{ github.event_name }}
           SKIP: ${{ needs.version.outputs.skip }}
