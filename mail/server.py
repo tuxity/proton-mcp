@@ -587,13 +587,24 @@ MOVE_TARGETS = {"INBOX", "Archive", "Spam"}  # plus Folders/*; Trash only via mo
 _EXISTS = "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])"  # a bare (UID) fetch has no literal for _parse_fetch
 
 
-def _name(value: str, field: str, prefix: str = "") -> str:
+def _name(value: str, field: str, prefix: str = "", nested: bool = False) -> str:
+    """Label name (flat) or folder path ('a/b' when nested: Proton folders can have subfolders)."""
     value = _check_safe(value.strip(), field)
     if prefix and value.startswith(prefix):
         value = value[len(prefix):]
-    if not value or "/" in value or len(value) > 100:
-        raise ValueError(f"{field}: nombre inválido {value!r} (sin '/', 1-100 caracteres)")
+    parts = value.split("/") if nested else [value]
+    if not value or any(not p or p != p.strip() or len(p) > 100 for p in parts) or (not nested and "/" in value):
+        rule = "segmentos de 1-100 caracteres separados por '/'" if nested else "sin '/', 1-100 caracteres"
+        raise ValueError(f"{field}: nombre inválido {value!r} ({rule})")
     return value
+
+
+def _mailbox(name: str, kind: str, field: str = "name") -> str:
+    if kind not in ("label", "folder"):
+        raise ValueError("kind debe ser 'label' o 'folder'")
+    if kind == "label":
+        return LABEL_PREFIX + _name(name, field, LABEL_PREFIX)
+    return FOLDER_PREFIX + _name(name, field, FOLDER_PREFIX, nested=True)
 
 
 def _batch_result(status: str, found: dict[int, bytes], missing: list[int], **extra: Any) -> dict[str, Any]:
@@ -630,7 +641,7 @@ def op_move(account: str, folder: str, uids: list[int], to_folder: str) -> dict[
     acct = get_account(account)
     _check_safe(to_folder, "to_folder")
     if to_folder.startswith(FOLDER_PREFIX):
-        _name(to_folder[len(FOLDER_PREFIX):], "to_folder")
+        _name(to_folder, "to_folder", FOLDER_PREFIX, nested=True)
     elif to_folder not in MOVE_TARGETS:
         raise ValueError(f"Destino no permitido {to_folder!r}: usa INBOX, Archive, Spam o Folders/<nombre>")
     with imap_session(acct) as conn:
@@ -658,14 +669,22 @@ def op_set_flags(account: str, folder: str, uids: list[int], read: bool | None, 
 
 def op_create(account: str, name: str, kind: str) -> dict[str, Any]:
     acct = get_account(account)
-    if kind not in ("label", "folder"):
-        raise ValueError("kind debe ser 'label' o 'folder'")
-    full = (LABEL_PREFIX if kind == "label" else FOLDER_PREFIX) + _name(name, "name")
+    full = _mailbox(name, kind)
     with imap_session(acct) as conn:
         typ, data = conn.create(_quote(full))
         if typ != "OK":
             raise ValueError(f"No se pudo crear {full!r}: {data!r}")
     return {"status": "created", "account": account, "mailbox": full}
+
+
+def op_rename(account: str, name: str, new_name: str, kind: str) -> dict[str, Any]:
+    acct = get_account(account)
+    old, new = _mailbox(name, kind), _mailbox(new_name, kind, "new_name")
+    with imap_session(acct) as conn:
+        typ, data = conn.rename(_quote(old), _quote(new))
+        if typ != "OK":
+            raise ValueError(f"No se pudo renombrar {old!r} a {new!r}: {data!r}")
+    return {"status": "renamed", "account": account, "from": old, "to": new}
 
 
 def op_delete_label(account: str, name: str) -> dict[str, Any]:
@@ -904,8 +923,15 @@ if ENABLE_ORGANIZE:
 
     @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
     async def create_label(account: str, name: str, kind: str = "label") -> dict[str, Any]:
-        """Crea una etiqueta (kind='label') o carpeta (kind='folder') nueva en Proton Mail. Sin '/'."""
+        """Crea una etiqueta (kind='label') o carpeta (kind='folder') nueva en Proton Mail.
+        Las etiquetas no llevan '/'; para una subcarpeta usa 'Padre/Hija' (la carpeta padre debe existir)."""
         return await _run("create_label", account, op_create, account, name, kind)
+
+    @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
+    async def rename_label(account: str, name: str, new_name: str, kind: str = "label") -> dict[str, Any]:
+        """Renombra una etiqueta (kind='label') o carpeta (kind='folder'). Los correos conservan la etiqueta/carpeta.
+        Para carpetas, 'Padre/Hija' renombra o mueve una subcarpeta."""
+        return await _run("rename_label", account, op_rename, account, name, new_name, kind)
 
 
 DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
