@@ -5,13 +5,16 @@ through Proton Mail Bridge (Proton Drive is planned). Any MCP client can search 
 and write drafts. Organizing (labels, folders, read/starred), moving to trash and sending drafts are
 available too, but **off by default**.
 
-- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `create_draft`.
+- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `get_attachment`,
+  `create_draft`.
   Optional:
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
     `Folders/*`), `mark_email` (read, starred), `create_label` (label, folder or `Parent/Child` subfolder), `rename_label`. No mail is deleted.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
+  (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB).
 - **Unread counts:** `list_folders(with_counts=true)` returns each folder's total and unread messages.
 - **Batches:** `label_email`, `unlabel_email`, `move_email`, `mark_email` and `move_to_trash` take a
   list of UIDs (up to 200) and report any that weren't found.
