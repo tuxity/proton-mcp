@@ -1516,7 +1516,7 @@ def build_app():
     required = ("PUBLIC_HOSTNAME", "AUTH_JWT_HEADER", "AUTH_JWKS_URL", "AUTH_ISSUER", "AUTH_AUDIENCE")
     missing = [k for k in required if not os.environ.get(k)]
     if not DISABLE_AUTH and missing:
-        raise SystemExit(f"Faltan variables obligatorias: {', '.join(missing)}")
+        raise SystemExit(f"Missing required settings: {', '.join(missing)}")
     if DISABLE_AUTH:
         log.warning("!!! DANGEROUSLY_DISABLE_AUTH=1: local testing only !!!")
     log.info("write tools: organize=%s move_to_trash=%s send_draft=%s", ENABLE_ORGANIZE, ENABLE_TRASH, ENABLE_SEND)
