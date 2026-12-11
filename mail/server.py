@@ -268,7 +268,10 @@ def _body_text(msg: EmailMessage) -> str:
 
 
 # ---------------------------------------------------------------- core ops (sync, run in thread)
-def op_list_folders(account: str) -> list[str]:
+_STATUS_RE = re.compile(r"MESSAGES (\d+).*?UNSEEN (\d+)")
+
+
+def op_list_folders(account: str, with_counts: bool = False) -> list[Any]:
     acct = get_account(account)
     with imap_session(acct) as conn:
         typ, data = conn.list()
@@ -280,7 +283,14 @@ def op_list_folders(account: str) -> list[str]:
             m = re.match(r'\((?P<flags>[^)]*)\) (?P<delim>"[^"]*"|NIL) (?P<name>.+)$', s)
             if m:
                 folders.append(m.group("name").strip().strip('"'))
-        return folders
+        if not with_counts:
+            return folders
+        out = []
+        for name in folders:
+            typ, data = conn.status(_quote(name), "(MESSAGES UNSEEN)")
+            m = _STATUS_RE.search((data[0] or b"").decode(errors="replace")) if typ == "OK" and data else None
+            out.append({"folder": name, "messages": int(m.group(1)) if m else None, "unread": int(m.group(2)) if m else None})
+        return out
 
 
 def op_search(
@@ -808,9 +818,10 @@ async def list_accounts() -> list[dict[str, Any]]:
 
 
 @server.tool(annotations=RO)
-async def list_folders(account: str) -> list[str]:
-    """Lista carpetas y etiquetas de una cuenta (p. ej. INBOX, Drafts, Sent, Folders/..., Labels/...)."""
-    return await _run("list_folders", account, op_list_folders, account)
+async def list_folders(account: str, with_counts: bool = False) -> list[Any]:
+    """Lista carpetas y etiquetas de una cuenta (p. ej. INBOX, Drafts, Sent, Folders/..., Labels/...).
+    with_counts=True añade, por carpeta, el total de correos y los no leídos."""
+    return await _run("list_folders", account, op_list_folders, account, with_counts)
 
 
 @server.tool(annotations=RO)

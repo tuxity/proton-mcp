@@ -12,6 +12,7 @@ available too, but **off by default**.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Unread counts:** `list_folders(with_counts=true)` returns each folder's total and unread messages.
 - **Batches:** `label_email`, `unlabel_email`, `move_email`, `mark_email` and `move_to_trash` take a
   list of UIDs (up to 200) and report any that weren't found.
 - **Several addresses per account:** `list_accounts` returns each account's sending addresses
