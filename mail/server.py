@@ -18,6 +18,8 @@ iss, exp and an optional email allowlist are checked here.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import datetime as dt
 import email
@@ -31,6 +33,7 @@ import imaplib
 import io
 import json
 import logging
+import mimetypes
 import os
 import re
 import secrets
@@ -52,6 +55,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("proton-mail-mcp")
@@ -494,6 +498,63 @@ def _known_addresses(acct: Account, conn: imaplib.IMAP4) -> list[str]:
     return out
 
 
+MAX_DRAFT_ATTACHMENTS_BYTES = 25 * 1024 * 1024  # Proton's limit per message
+
+
+class NewAttachment(BaseModel):
+    filename: str = Field(description="Nombre del archivo, p. ej. 'notas.txt'")
+    text: str | None = Field(None, description="Contenido como texto (UTF-8). Usa esto o content_base64.")
+    content_base64: str | None = Field(None, description="Contenido binario en base64. Usa esto o text.")
+    content_type: str | None = Field(None, description="Tipo MIME; por defecto se deduce del nombre")
+
+
+class ExistingAttachment(BaseModel):
+    uid: int = Field(description="UID del correo que tiene el adjunto")
+    index: int = Field(description="Índice del adjunto (lista 'attachments' de read_email)")
+    folder: str = Field("INBOX", description="Carpeta de ese correo")
+
+
+def _load_attachments(
+    conn: imaplib.IMAP4, new: list[NewAttachment] | None, existing: list[ExistingAttachment] | None
+) -> list[tuple[str, str, bytes]]:
+    """[(filename, content_type, data)] for new files and attachments copied from other emails."""
+    out = []
+    for a in new or []:
+        name = _check_safe(a.filename.strip(), "filename")
+        if not name or "/" in name or (a.text is None) == (a.content_base64 is None):
+            raise ValueError(f"Adjunto {a.filename!r}: nombre sin '/' y exactamente uno de text o content_base64")
+        try:
+            data = a.text.encode() if a.text is not None else base64.b64decode(a.content_base64, validate=True)
+        except binascii.Error as exc:
+            raise ValueError(f"Adjunto {name!r}: base64 inválido") from exc
+        ctype = a.content_type or mimetypes.guess_type(name)[0] or ("text/plain" if a.text is not None else "application/octet-stream")
+        out.append((name, ctype, data))
+    for e in existing or []:
+        _select_readonly(conn, e.folder)
+        _, raw = _fetch_one(conn, e.uid, "(BODY.PEEK[])", e.folder)
+        parts = list(email.message_from_bytes(raw, policy=email.policy.default).iter_attachments())
+        if not 0 <= e.index < len(parts):
+            raise ValueError(f"El correo UID {e.uid} tiene {len(parts)} adjunto(s); index {e.index} no existe")
+        part = parts[e.index]
+        data = part.as_bytes() if part.get_content_type() == "message/rfc822" else (part.get_payload(decode=True) or b"")
+        name = part.get_filename()
+        if not name and part.get_content_type() == "message/rfc822":
+            name = (str(part.get_content().get("Subject") or "correo").replace("/", "-")[:80]) + ".eml"
+        out.append((name or f"adjunto-{e.index}", part.get_content_type(), data))
+    if sum(len(d) for _, _, d in out) > MAX_DRAFT_ATTACHMENTS_BYTES:
+        raise ValueError(f"Los adjuntos superan {MAX_DRAFT_ATTACHMENTS_BYTES // 2**20} MB")
+    return out
+
+
+def _attach(msg: EmailMessage, files: list[tuple[str, str, bytes]]) -> None:
+    for name, ctype, data in files:
+        if ctype == "message/rfc822":
+            msg.add_attachment(email.message_from_bytes(data, policy=email.policy.default), filename=name)
+        else:
+            maintype, _, subtype = ctype.partition("/")
+            msg.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream", filename=name)
+
+
 def op_create_draft(
     account: str,
     to: list[str],
@@ -503,6 +564,8 @@ def op_create_draft(
     reply_to_uid: int | None,
     reply_folder: str,
     from_address: str | None = None,
+    attachments: list[NewAttachment] | None = None,
+    attach_from: list[ExistingAttachment] | None = None,
 ) -> dict[str, Any]:
     acct = get_account(account)
     to_list = _parse_recipients(to, "to")
@@ -555,6 +618,8 @@ def op_create_draft(
         msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
         msg["Subject"] = subject or "(sin asunto)"
         msg.set_content(body)
+        files = _load_attachments(conn, attachments, attach_from)
+        _attach(msg, files)
         typ, data = conn.append(
             _quote(DRAFTS_FOLDER), "(\\Draft \\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes()
         )
@@ -569,6 +634,7 @@ def op_create_draft(
         "to": to_list,
         "cc": cc_list or None,
         "subject": str(msg["Subject"]),
+        "attachments": [name for name, _, _ in files] or None,
         "note": "Borrador guardado. NO se envió: revísalo y envíalo tú desde Proton Mail"
         + (" o con send_draft." if ENABLE_SEND else "."),
         **({"warning": warning} if warning else {}),
@@ -945,8 +1011,11 @@ async def create_draft(
     reply_to_uid: int | None = None,
     reply_folder: str = "INBOX",
     from_address: str | None = None,
+    attachments: list[NewAttachment] | None = None,
+    attach_from: list[ExistingAttachment] | None = None,
 ) -> dict[str, Any]:
     """Crea un BORRADOR en la carpeta Drafts de la cuenta. Nunca envía.
+    attachments: archivos nuevos (texto o base64); attach_from: adjuntos copiados de otros correos (máx. 25 MB en total).
     from_address: dirección remitente (ver send_addresses en list_accounts); por defecto la de la cuenta.
     Para responder, pasa reply_to_uid (y reply_folder): se agregan In-Reply-To/References, si subject va vacío usa
     'Re: <asunto>' y, sin from_address, responde desde la dirección tuya a la que llegó el original."""
@@ -954,7 +1023,7 @@ async def create_draft(
         "create_draft",
         account,
         op_create_draft,
-        account, to, subject, body, cc, reply_to_uid, reply_folder, from_address,
+        account, to, subject, body, cc, reply_to_uid, reply_folder, from_address, attachments, attach_from,
     )
 
 
