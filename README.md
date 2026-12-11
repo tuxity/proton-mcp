@@ -1,7 +1,7 @@
 # proton-mcp
 
 Remote MCP server for Proton Mail, through Proton Mail Bridge, behind Cloudflare Tunnel + Access.
-Runs on any Docker host; images are built for arm64 (e.g. Raspberry Pi 5).
+Runs on any Docker host: multi-arch images for linux/amd64 and linux/arm64 (e.g. Raspberry Pi 5).
 
 - Tools: `list_accounts`, `list_folders`, `search_emails`, `read_email`, `create_draft`.
 - **Cannot send or delete.** Reads use IMAP EXAMINE + BODY.PEEK (nothing gets marked as read).
@@ -15,12 +15,12 @@ docker-compose.yml     bridge + proton-mcp, segmented networks
 cloudflared/           the tunnel, as its own compose project (creates network cloudflared-tunnel)
 bridge/                Bridge compiled from Proton's official source, headless, IMAP only
 mcp/server.py          MCP server (Streamable HTTP, stateless)
-.github/workflows/     arm64 image builds to GHCR; daily check for new Bridge releases
+.github/workflows/     amd64 + arm64 image builds to GHCR; daily check for new Bridge releases
 ```
 
 ## Images
 `ghcr.io/tuxity/proton-bridge:<bridge tag>` and `ghcr.io/tuxity/proton-mcp:latest`, built by
-GitHub Actions on native arm64 runners. A new Bridge release on
+GitHub Actions on native amd64 and arm64 runners. A new Bridge release on
 [ProtonMail/proton-bridge](https://github.com/ProtonMail/proton-bridge/releases) is built within a
 day; Dependabot keeps base images, Python deps, Actions and cloudflared current.
 To use your own fork's images, set `IMAGE_PREFIX=ghcr.io/<you>` in `.env`.

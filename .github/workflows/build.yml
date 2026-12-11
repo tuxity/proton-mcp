@@ -1,5 +1,6 @@
-# Builds both images natively on arm64 and pushes them to GHCR.
-# Bridge is compiled from Proton's official source (github.com/ProtonMail/proton-bridge).
+# Builds both images for linux/amd64 + linux/arm64 (native runners, no emulation)
+# and pushes multi-arch tags to GHCR. Bridge is compiled from Proton's official
+# source (github.com/ProtonMail/proton-bridge).
 #   - daily: builds only if Proton published a Bridge release we don't have yet
 #   - push to main (e.g. a merged Dependabot PR): rebuilds both
 #   - manual: Actions -> build -> Run workflow, or `gh workflow run build [-f bridge_version=v3.x.y]`
@@ -23,14 +24,15 @@ permissions:
 concurrency: build
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04-arm
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      reg: ${{ steps.v.outputs.reg }}
+      bridge: ${{ steps.v.outputs.bridge }}
+      skip: ${{ steps.v.outputs.skip }}
     steps:
-      - uses: actions/checkout@v4
-      - name: login
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - name: resolve Bridge version
-        id: v
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - id: v
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.bridge_version }}
@@ -43,15 +45,46 @@ jobs:
             skip=true; echo "proton-bridge:$v already published, nothing to do"
           fi
           { echo "reg=$reg"; echo "bridge=$v"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      REG: ${{ needs.version.outputs.reg }}
+      V: ${{ needs.version.outputs.bridge }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: proton-bridge
-        if: steps.v.outputs.skip != 'true'
-        env: { REG: "${{ steps.v.outputs.reg }}", V: "${{ steps.v.outputs.bridge }}" }
         run: |
-          docker build --build-arg BRIDGE_VERSION="$V" -t "$REG/proton-bridge:$V" -t "$REG/proton-bridge:latest" bridge
-          docker push --all-tags "$REG/proton-bridge"
+          docker build --build-arg BRIDGE_VERSION="$V" -t "$REG/proton-bridge:$V-$ARCH" bridge
+          docker push "$REG/proton-bridge:$V-$ARCH"
       - name: proton-mcp
-        if: steps.v.outputs.skip != 'true'
-        env: { REG: "${{ steps.v.outputs.reg }}" }
         run: |
-          docker build -t "$REG/proton-mcp:${GITHUB_SHA::7}" -t "$REG/proton-mcp:latest" mcp
-          docker push --all-tags "$REG/proton-mcp"
+          docker build -t "$REG/proton-mcp:${GITHUB_SHA::7}-$ARCH" mcp
+          docker push "$REG/proton-mcp:${GITHUB_SHA::7}-$ARCH"
+
+  manifest:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    env:
+      REG: ${{ needs.version.outputs.reg }}
+      V: ${{ needs.version.outputs.bridge }}
+    steps:
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: multi-arch tags
+        run: |
+          s="${GITHUB_SHA::7}"
+          docker buildx imagetools create -t "$REG/proton-bridge:$V" -t "$REG/proton-bridge:latest" \
+            "$REG/proton-bridge:$V-amd64" "$REG/proton-bridge:$V-arm64"
+          docker buildx imagetools create -t "$REG/proton-mcp:$s" -t "$REG/proton-mcp:latest" \
+            "$REG/proton-mcp:$s-amd64" "$REG/proton-mcp:$s-arm64"
+          docker buildx imagetools inspect "$REG/proton-bridge:$V" | grep Platform
+          docker buildx imagetools inspect "$REG/proton-mcp:latest" | grep Platform
