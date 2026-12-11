@@ -1,3 +1,5 @@
+import email
+import email.policy
 import time
 
 import pytest
@@ -56,3 +58,38 @@ def test_draft_without_recipients(store, call):
     uid = store.add("Drafts", m)
     with pytest.raises(ValueError, match="recipients"):
         call("send_draft", account="test", uid=uid)
+
+
+def test_reply_thread_restored_when_bridge_dropped_the_headers(store, call):
+    """Bridge stores IMAP drafts without In-Reply-To/References; the parent rides in the Message-ID."""
+    orig = store.add("INBOX", make_email("Question", msgid="<q1@example.org>"))
+    draft = call("create_draft", account="test", to=["alice@example.org"], body="Answer", reply_to_uid=orig)
+    flags, raw = store.boxes["Drafts"].msgs[draft["uid"]]
+    stored = email.message_from_bytes(raw, policy=email.policy.default)
+    assert S._reply_parent(stored["Message-ID"]) == "<q1@example.org>"
+    del stored["In-Reply-To"], stored["References"]  # what Bridge keeps
+    stored["References"] = "<abc==@protonmail.internalid>"
+    store.boxes["Drafts"].msgs[draft["uid"]] = (flags, stored.as_bytes())
+
+    token = call("send_draft", account="test", uid=draft["uid"])["confirm_token"]
+    call("send_draft", account="test", uid=draft["uid"], confirm_token=token)
+    sent = FakeSMTP.sent[-1]
+    assert sent["In-Reply-To"] == "<q1@example.org>" and sent["References"] == "<q1@example.org>"
+
+
+def test_update_draft_keeps_the_reply_link(store, call):
+    orig = store.add("INBOX", make_email("Question", msgid="<q2@example.org>"))
+    draft = call("create_draft", account="test", to=["alice@example.org"], body="v1", reply_to_uid=orig)
+    flags, raw = store.boxes["Drafts"].msgs[draft["uid"]]
+    stored = email.message_from_bytes(raw, policy=email.policy.default)
+    del stored["In-Reply-To"], stored["References"]
+    store.boxes["Drafts"].msgs[draft["uid"]] = (flags, stored.as_bytes())
+    new = call("update_draft", account="test", uid=draft["uid"], body="v2")
+    msgid = email.message_from_bytes(store.boxes["Drafts"].msgs[new["uid"]][1])["Message-ID"]
+    assert S._reply_parent(msgid) == "<q2@example.org>"
+
+
+def test_plain_drafts_and_foreign_ids_carry_no_parent():
+    assert S._reply_parent(S._draft_msgid("me@example.com", None)) is None
+    for other in (None, "<x@example.com>", "<mcp-reply.!!!.00@example.com>", "<mcp-reply.mfrgg.00@example.com>"):
+        assert S._reply_parent(other) is None  # last one decodes to "abc": not a Message-ID

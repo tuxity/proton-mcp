@@ -630,6 +630,31 @@ def _attach(msg: EmailMessage, files: list[tuple[str, str, bytes]]) -> None:
 
 _APPENDUID_RE = re.compile(rb"APPENDUID \d+ (\d+)")  # UIDPLUS: the new message's UID
 
+# Bridge stores IMAP drafts without In-Reply-To/References, so a reply draft would lose its thread
+# (open upstream: ProtonMail/proton-bridge#526). It does keep the Message-ID: carry the parent's id
+# there, and send_draft restores the headers, so Bridge's SMTP links the reply to its conversation.
+_REPLY_ID_RE = re.compile(r"<mcp-reply\.([a-z2-7]+)\.[0-9a-f]+@")
+
+
+def _draft_msgid(sender: str, parent_id: str | None) -> str:
+    domain = sender.split("@", 1)[1]
+    if not parent_id:
+        return make_msgid(domain=domain)
+    code = base64.b32encode(parent_id.encode()).decode().rstrip("=").lower()
+    return f"<mcp-reply.{code}.{secrets.token_hex(8)}@{domain}>"
+
+
+def _reply_parent(msgid: str | None) -> str | None:
+    """The parent Message-ID carried by a reply draft's own Message-ID, if any."""
+    m = _REPLY_ID_RE.match(msgid or "")
+    if not m:
+        return None
+    code = m.group(1).upper()
+    with contextlib.suppress(ValueError, binascii.Error, UnicodeDecodeError):
+        parent = base64.b32decode(code + "=" * (-len(code) % 8)).decode()
+        return parent if _MSGID_RE.fullmatch(parent) else None
+    return None
+
 
 def op_create_draft(
     account: str,
@@ -705,7 +730,7 @@ def op_create_draft(
             from_address = from_address or _my_address(orig, known)
         sender = from_address or acct.from_addr
         msg["From"] = email.utils.formataddr((acct.from_name, sender)) if acct.from_name else sender
-        msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
+        msg["Message-ID"] = _draft_msgid(sender, msg["In-Reply-To"])
         msg["Subject"] = subject or "(no subject)"
         msg.set_content(body)
         files += _load_attachments(conn, attachments, attach_from)
@@ -777,7 +802,7 @@ def op_update_draft(
         msg["Subject"] = _check_safe(subject, "subject") if subject is not None else str(old["Subject"] or "")
         msg["Date"] = formatdate(localtime=True)
         sender = parseaddr(str(msg["From"] or acct.from_addr))[1] or acct.from_addr
-        msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
+        msg["Message-ID"] = _draft_msgid(sender, old["In-Reply-To"] or _reply_parent(old["Message-ID"]))
         msg.set_content(body if body is not None else _body_text(old))
         parts = list(old.iter_attachments())
         drop = set(remove_attachments or [])
@@ -1045,6 +1070,11 @@ def op_send_draft(account: str, uid: int, confirm_token: str | None) -> dict[str
             smtp.starttls(context=_bridge_tls())
             _check_pin(smtp.sock)
             smtp.login(acct.user, acct.password)
+            parent = msg["In-Reply-To"] or _reply_parent(msg["Message-ID"])
+            if parent and not msg["In-Reply-To"]:  # restore what Bridge dropped from the stored draft
+                del msg["References"]  # Bridge's own internal id, meaningless outside Proton
+                msg["In-Reply-To"] = parent
+                msg["References"] = parent
             smtp.send_message(msg)  # Bcc is used as envelope recipients and stripped from the headers
         audit.info(json.dumps({"tool": "send_draft", "account": account, "sent": True, "rcpts": rcpts}))
         result = {"status": "sent", "account": account, "uid": int(uid), "from": str(msg.get("From", "")),

@@ -19,8 +19,11 @@ available too, but **off by default**.
   (`search_emails`), in any folder or label.
 - **Conversations:** `get_thread` returns every message of an email's thread (sent ones included),
   oldest first, matched on Message-ID/References in All Mail (Bridge has no IMAP THREAD).
-- **Replies and forwards:** `create_draft` with `reply_to_uid` threads the reply; with `forward_uid`
-  it quotes the original and carries its attachments.
+- **Replies and forwards:** `create_draft` with `reply_to_uid` writes a reply; with `forward_uid` it
+  quotes the original and carries its attachments. Bridge stores IMAP drafts without `In-Reply-To`/
+  `References` ([proton-bridge#526](https://github.com/ProtonMail/proton-bridge/pull/526)), so the
+  reply draft carries its parent in its own Message-ID and `send_draft` restores the headers: sent
+  with `send_draft`, the reply joins its conversation. Sent from Proton's apps, it doesn't.
 - **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
   (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB).
   `create_draft` attaches new files (text or base64) and attachments copied from other emails
