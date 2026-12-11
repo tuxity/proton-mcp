@@ -717,6 +717,86 @@ def op_create_draft(
     }
 
 
+_APPENDUID_RE = re.compile(rb"APPENDUID \d+ (\d+)")
+
+
+def op_update_draft(
+    account: str,
+    uid: int,
+    to: list[str] | None,
+    cc: list[str] | None,
+    subject: str | None,
+    body: str | None,
+    from_address: str | None,
+    attachments: list[NewAttachment] | None,
+    attach_from: list[ExistingAttachment] | None,
+    remove_attachments: list[int] | None,
+) -> dict[str, Any]:
+    """Drafts can't be edited in place over IMAP: append the new version, then move the old one to Trash."""
+    acct = get_account(account)
+    with imap_session(acct) as conn:
+        _select_readonly(conn, DRAFTS_FOLDER, readonly=False)
+        _, raw = _fetch_one(conn, uid, "(BODY.PEEK[])", DRAFTS_FOLDER)
+        old = email.message_from_bytes(raw, policy=email.policy.default)
+        msg = EmailMessage()
+        warning = None
+        if from_address:
+            from_address = (_parse_recipients([from_address], "from_address") or [""])[0].lower()
+            known = _known_addresses(acct, conn)
+            if from_address not in known:
+                warning = f"{from_address} no está entre las direcciones conocidas ({', '.join(known)})."
+            msg["From"] = email.utils.formataddr((acct.from_name, from_address)) if acct.from_name else from_address
+        elif old["From"]:
+            msg["From"] = str(old["From"])
+        for field, new in (("To", to), ("Cc", cc)):
+            values = _parse_recipients(new, field.lower()) if new is not None else None
+            if values is None and old[field]:
+                msg[field] = str(old[field])
+            elif values:
+                msg[field] = ", ".join(values)
+        if not msg["To"]:
+            raise ValueError("Falta al menos un destinatario en 'to'")
+        for field in ("Bcc", "In-Reply-To", "References"):
+            if old[field]:
+                msg[field] = str(old[field])
+        msg["Subject"] = _check_safe(subject, "subject") if subject is not None else str(old["Subject"] or "")
+        msg["Date"] = formatdate(localtime=True)
+        sender = parseaddr(str(msg["From"] or acct.from_addr))[1] or acct.from_addr
+        msg["Message-ID"] = make_msgid(domain=sender.split("@", 1)[1])
+        msg.set_content(body if body is not None else _body_text(old))
+        parts = list(old.iter_attachments())
+        drop = set(remove_attachments or [])
+        if not drop <= set(range(len(parts))):
+            raise ValueError(f"remove_attachments: el borrador tiene {len(parts)} adjunto(s)")
+        files = [_part_file(p, i) for i, p in enumerate(parts) if i not in drop]
+        files += _load_attachments(conn, attachments, attach_from)
+        if sum(len(d) for _, _, d in files) > MAX_DRAFT_ATTACHMENTS_BYTES:
+            raise ValueError(f"Los adjuntos superan {MAX_DRAFT_ATTACHMENTS_BYTES // 2**20} MB")
+        _attach(msg, files)
+        typ, data = conn.append(
+            _quote(DRAFTS_FOLDER), "(\\Draft \\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes()
+        )
+        if typ != "OK":
+            raise RuntimeError(f"APPEND a {DRAFTS_FOLDER} falló: {data!r}")
+        m = _APPENDUID_RE.search(b" ".join(d for d in data if isinstance(d, bytes)))
+        _select_readonly(conn, DRAFTS_FOLDER, readonly=False)  # attach_from may have selected another folder
+        _move(conn, int(uid), TRASH_FOLDER)
+    return {
+        "status": "draft_updated",
+        "account": account,
+        "old_uid": int(uid),
+        "uid": int(m.group(1)) if m else None,
+        "from": str(msg["From"]),
+        "to": str(msg["To"]),
+        "cc": str(msg["Cc"] or "") or None,
+        "subject": str(msg["Subject"]),
+        "attachments": [name for name, _, _ in files] or None,
+        "note": f"Nueva versión en {DRAFTS_FOLDER!r}; la anterior quedó en {TRASH_FOLDER!r} (recuperable). "
+        "El cuerpo se guarda como texto plano.",
+        **({"warning": warning} if warning else {}),
+    }
+
+
 def _fetch_one(conn: imaplib.IMAP4, uid: int, what: str, folder: str) -> tuple[bytes, bytes]:
     typ, data = conn.uid("FETCH", str(int(uid)), what)
     parsed = _parse_fetch(data)
@@ -1112,6 +1192,28 @@ async def create_draft(
         op_create_draft,
         account, to, subject, body, cc, reply_to_uid, reply_folder, from_address, attachments, attach_from,
         forward_uid, forward_folder,
+    )
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+async def update_draft(
+    account: str,
+    uid: int,
+    to: list[str] | None = None,
+    cc: list[str] | None = None,
+    subject: str | None = None,
+    body: str | None = None,
+    from_address: str | None = None,
+    attachments: list[NewAttachment] | None = None,
+    attach_from: list[ExistingAttachment] | None = None,
+    remove_attachments: list[int] | None = None,
+) -> dict[str, Any]:
+    """Edita un borrador de Drafts (uid de search_emails folder='Drafts'). Solo cambia lo que pases:
+    to/cc/subject/body/from_address reemplazan; attachments/attach_from añaden; remove_attachments quita por índice.
+    Guarda una versión nueva (devuelve su uid) y mueve la anterior a la papelera. Nunca envía."""
+    return await _run(
+        "update_draft", account, op_update_draft,
+        account, uid, to, cc, subject, body, from_address, attachments, attach_from, remove_attachments,
     )
 
 

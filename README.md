@@ -6,13 +6,15 @@ and write drafts. Organizing (labels, folders, read/starred), moving to trash an
 available too, but **off by default**.
 
 - **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `get_thread`,
-  `get_attachment`, `create_draft`.
+  `get_attachment`, `create_draft`, `update_draft`.
   Optional:
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
     `Folders/*`), `mark_email` (read, starred), `create_label` (label, folder or `Parent/Child` subfolder), `rename_label`. No mail is deleted.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Editing drafts:** `update_draft` changes recipients, subject, body, sender or attachments. IMAP
+  can't edit in place, so it saves a new version and moves the old one to Trash (recoverable).
 - **Conversations:** `get_thread` returns every message of an email's thread (sent ones included),
   oldest first, matched on Message-ID/References in All Mail (Bridge has no IMAP THREAD).
 - **Replies and forwards:** `create_draft` with `reply_to_uid` threads the reply; with `forward_uid`
