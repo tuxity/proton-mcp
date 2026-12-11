@@ -688,7 +688,9 @@ def op_send_draft(account: str, uid: int, confirm_token: str | None) -> dict[str
             try:
                 _move(conn, uid, TRASH_FOLDER)
             except Exception as exc:  # noqa: BLE001 - mail is already sent; report, don't fail
-                result["warning"] = f"Enviado, pero el borrador sigue en {DRAFTS_FOLDER!r} ({exc}); bórralo a mano."
+                # Bridge may still list the draft for a moment after Proton consumed it.
+                if "not exist" not in str(exc).lower():
+                    result["warning"] = f"Enviado, pero el borrador sigue en {DRAFTS_FOLDER!r} ({exc}); bórralo a mano."
         return result
 
 
