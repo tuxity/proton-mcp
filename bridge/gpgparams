@@ -1,0 +1,8 @@
+%no-protection
+%echo Generating key for pass (Bridge keychain)
+Key-Type: RSA
+Key-Length: 3072
+Name-Real: pass-key
+Expire-Date: 0
+%commit
+%echo done

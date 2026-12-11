@@ -1,0 +1,21 @@
+# Cloudflare Tunnel, as its own project (e.g. ~/cloudflared next to ~/proton-mcp).
+# Ingress (configured in Cloudflare) -> http://proton-mcp:8000, reached via the
+# shared network below. No ports are published.
+name: cloudflared
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+    networks: [tunnel]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  tunnel:
+    name: cloudflared-tunnel

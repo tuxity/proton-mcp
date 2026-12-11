@@ -1,0 +1,6 @@
+.env
+secrets/*.toml
+!secrets/*.example
+__pycache__/
+CLAUDE.local.md
+build.log

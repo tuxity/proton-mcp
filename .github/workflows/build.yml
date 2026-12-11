@@ -1,0 +1,57 @@
+# Builds both images natively on arm64 and pushes them to GHCR.
+# Bridge is compiled from Proton's official source (github.com/ProtonMail/proton-bridge).
+#   - daily: builds only if Proton published a Bridge release we don't have yet
+#   - push to main (e.g. a merged Dependabot PR): rebuilds both
+#   - manual: Actions -> build -> Run workflow, or `gh workflow run build [-f bridge_version=v3.x.y]`
+name: build
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  push:
+    branches: [main]
+    paths: ["bridge/**", "mcp/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+    inputs:
+      bridge_version:
+        description: Bridge tag (empty = latest release)
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: build
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: login
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: resolve Bridge version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.bridge_version }}
+        run: |
+          reg="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          v="${INPUT_VERSION:-$(gh api repos/ProtonMail/proton-bridge/releases/latest --jq .tag_name)}"
+          [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad Bridge version: $v"; exit 1; }
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && docker manifest inspect "$reg/proton-bridge:$v" >/dev/null 2>&1; then
+            skip=true; echo "proton-bridge:$v already published, nothing to do"
+          fi
+          { echo "reg=$reg"; echo "bridge=$v"; echo "skip=$skip"; } >> "$GITHUB_OUTPUT"
+      - name: proton-bridge
+        if: steps.v.outputs.skip != 'true'
+        env: { REG: "${{ steps.v.outputs.reg }}", V: "${{ steps.v.outputs.bridge }}" }
+        run: |
+          docker build --build-arg BRIDGE_VERSION="$V" -t "$REG/proton-bridge:$V" -t "$REG/proton-bridge:latest" bridge
+          docker push --all-tags "$REG/proton-bridge"
+      - name: proton-mcp
+        if: steps.v.outputs.skip != 'true'
+        env: { REG: "${{ steps.v.outputs.reg }}" }
+        run: |
+          docker build -t "$REG/proton-mcp:${GITHUB_SHA::7}" -t "$REG/proton-mcp:latest" mcp
+          docker push --all-tags "$REG/proton-mcp"

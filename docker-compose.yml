@@ -1,0 +1,63 @@
+name: proton-mcp
+
+# Network layout (least privilege):
+#   bridge-out : Bridge -> internet (Proton API). Nothing else on it.
+#   mail       : internal-only. proton-mcp -> bridge:2143 (IMAP). No SMTP forwarded.
+#   tunnel     : external network owned by ~/cloudflared (cloudflared -> proton-mcp:8000),
+#                plus egress for proton-mcp to fetch Cloudflare Access JWKS.
+#                Start ~/cloudflared first: it creates this network.
+# No ports are published on the Pi.
+# Images are built by GitHub Actions (.github/workflows/build.yml) and pulled from GHCR.
+
+services:
+  bridge:
+    image: ${IMAGE_PREFIX:-ghcr.io/tuxity}/proton-bridge:${BRIDGE_VERSION:-v3.27.2}
+    restart: unless-stopped
+    volumes:
+      - bridge-data:/home/bridge
+      - bridge-cert:/cert
+    networks: [bridge-out, mail]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+
+  proton-mcp:
+    image: ${IMAGE_PREFIX:-ghcr.io/tuxity}/proton-mcp:${MCP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      bridge:
+        condition: service_started
+    environment:
+      BRIDGE_HOST: bridge
+      BRIDGE_IMAP_PORT: "2143"
+      BRIDGE_CERT: /cert/cert.pem
+      ACCOUNTS_FILE: /run/secrets/accounts
+      PUBLIC_HOSTNAME: ${PUBLIC_HOSTNAME}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    secrets: [accounts]
+    volumes:
+      - bridge-cert:/cert:ro
+    networks: [mail, tunnel]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  bridge-out: {}
+  mail:
+    internal: true
+  tunnel:
+    name: cloudflared-tunnel
+    external: true
+
+volumes:
+  bridge-data: {}
+  bridge-cert: {}
+
+secrets:
+  accounts:
+    file: ./secrets/accounts.toml

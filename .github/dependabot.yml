@@ -1,0 +1,15 @@
+# Proton Bridge itself is not tracked here: build.yml checks Proton's releases daily.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker          # base images: golang, debian, python
+    directories: [/bridge, /mcp]
+    schedule: { interval: weekly }
+  - package-ecosystem: pip             # mcp/requirements.txt
+    directory: /mcp
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose  # cloudflared image
+    directory: /cloudflared
+    schedule: { interval: weekly }
