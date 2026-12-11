@@ -497,8 +497,13 @@ LABEL_PREFIX, FOLDER_PREFIX = "Labels/", "Folders/"
 MOVE_TARGETS = {"INBOX", "Archive", "Spam"}  # plus Folders/*; Trash only via move_to_trash
 
 
-def _name(value: str, field: str) -> str:
+_EXISTS = "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])"  # a bare (UID) fetch has no literal for _parse_fetch
+
+
+def _name(value: str, field: str, prefix: str = "") -> str:
     value = _check_safe(value.strip(), field)
+    if prefix and value.startswith(prefix):
+        value = value[len(prefix):]
     if not value or "/" in value or len(value) > 100:
         raise ValueError(f"{field}: nombre inválido {value!r} (sin '/', 1-100 caracteres)")
     return value
@@ -506,10 +511,10 @@ def _name(value: str, field: str) -> str:
 
 def op_label(account: str, folder: str, uid: int, label: str) -> dict[str, Any]:
     acct = get_account(account)
-    dest = LABEL_PREFIX + _name(label, "label")
+    dest = LABEL_PREFIX + _name(label, "label", LABEL_PREFIX)
     with imap_session(acct) as conn:
-        _select_readonly(conn, folder)
-        _fetch_one(conn, uid, "(UID)", folder)
+        _select_readonly(conn, folder, readonly=False)  # Bridge refuses COPY from an EXAMINEd mailbox
+        _fetch_one(conn, uid, _EXISTS, folder)
         typ, data = conn.uid("COPY", str(int(uid)), _quote(dest))  # copy into a label mailbox = add label
         if typ != "OK":
             raise ValueError(f"No se pudo etiquetar con {label!r} (¿existe? usa create_label): {data!r}")
@@ -518,10 +523,10 @@ def op_label(account: str, folder: str, uid: int, label: str) -> dict[str, Any]:
 
 def op_unlabel(account: str, label: str, uid: int) -> dict[str, Any]:
     acct = get_account(account)
-    folder = LABEL_PREFIX + _name(label, "label")  # only ever expunge inside Labels/: removes the label, not the mail
+    folder = LABEL_PREFIX + _name(label, "label", LABEL_PREFIX)  # only ever expunge inside Labels/: removes the label, not the mail
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, "(UID)", folder)
+        _fetch_one(conn, uid, _EXISTS, folder)
         for cmd in (("STORE", str(int(uid)), "+FLAGS.SILENT", "(\\Deleted)"), ("EXPUNGE", str(int(uid)))):
             typ, data = conn.uid(*cmd)
             if typ != "OK":
@@ -538,7 +543,7 @@ def op_move(account: str, folder: str, uid: int, to_folder: str) -> dict[str, An
         raise ValueError(f"Destino no permitido {to_folder!r}: usa INBOX, Archive, Spam o Folders/<nombre>")
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, "(UID)", folder)
+        _fetch_one(conn, uid, _EXISTS, folder)
         _move(conn, uid, to_folder)
     return {"status": "moved", "account": account, "from": folder, "to": to_folder, "uid": int(uid)}
 
@@ -550,7 +555,7 @@ def op_set_flags(account: str, folder: str, uid: int, read: bool | None, starred
         raise ValueError("Indica read y/o starred")
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, "(UID)", folder)
+        _fetch_one(conn, uid, _EXISTS, folder)
         for flag, on in changes:
             typ, data = conn.uid("STORE", str(int(uid)), "+FLAGS.SILENT" if on else "-FLAGS.SILENT", f"({flag})")
             if typ != "OK":
