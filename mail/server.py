@@ -515,28 +515,56 @@ def _fetch_one(conn: imaplib.IMAP4, uid: int, what: str, folder: str) -> tuple[b
     return parsed[0]
 
 
-def _move(conn: imaplib.IMAP4, uid: int, dest: str) -> None:
-    typ, data = conn.uid("MOVE", str(int(uid)), _quote(dest))
+MAX_BATCH = 200  # messages per write call
+
+
+def _uid_set(uids: list[int]) -> str:
+    """IMAP UID set from a list (deduplicated, 1..MAX_BATCH items)."""
+    clean = sorted({int(u) for u in uids})
+    if not clean or clean[0] < 1 or len(clean) > MAX_BATCH:
+        raise ValueError(f"uids: entre 1 y {MAX_BATCH} UIDs positivos")
+    return ",".join(map(str, clean))
+
+
+def _fetch_many(conn: imaplib.IMAP4, uids: list[int], what: str, folder: str) -> tuple[dict[int, bytes], list[int]]:
+    """{uid: payload} of the messages that exist, and the uids that don't."""
+    # Bridge answers in the requested order: ask for UID first so it lands before the literal.
+    typ, data = conn.uid("FETCH", _uid_set(uids), "(UID " + what.removeprefix("("))
+    found = {}
+    for meta, payload in _parse_fetch(data) if typ == "OK" else []:
+        m = _UID_RE.search(meta)
+        if m:
+            found[int(m.group(1))] = payload
+    if not found:
+        raise ValueError(f"No encontré ninguno de los UIDs {sorted(set(uids))} en {folder!r}")
+    return found, sorted({int(u) for u in uids} - found.keys())
+
+
+def _move(conn: imaplib.IMAP4, uids: int | str, dest: str) -> None:
+    typ, data = conn.uid("MOVE", str(uids), _quote(dest))
     if typ != "OK":
         raise RuntimeError(f"MOVE a {dest!r} falló: {data!r}")
 
 
-def op_move_to_trash(account: str, folder: str, uid: int) -> dict[str, Any]:
+def op_move_to_trash(account: str, folder: str, uids: list[int]) -> dict[str, Any]:
     acct = get_account(account)
     if folder == TRASH_FOLDER:
-        raise ValueError(f"El correo ya está en {TRASH_FOLDER!r}; esta herramienta nunca borra definitivamente")
+        raise ValueError(f"Ya está en {TRASH_FOLDER!r}; esta herramienta nunca borra definitivamente")
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _, raw = _fetch_one(conn, uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])", folder)
-        _move(conn, uid, TRASH_FOLDER)
-    hdr = email.message_from_bytes(raw, policy=email.policy.compat32)
+        found, missing = _fetch_many(conn, uids, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])", folder)
+        _move(conn, _uid_set(list(found)), TRASH_FOLDER)
+    moved = []
+    for uid, raw in sorted(found.items()):
+        hdr = email.message_from_bytes(raw, policy=email.policy.compat32)
+        moved.append({"uid": uid, "from": _decode(hdr.get("From")), "subject": _decode(hdr.get("Subject")),
+                      "date": _decode(hdr.get("Date"))})
     return {
         "status": "moved_to_trash",
         "account": account,
         "from_folder": folder,
-        "from": _decode(hdr.get("From")),
-        "subject": _decode(hdr.get("Subject")),
-        "date": _decode(hdr.get("Date")),
+        "moved": moved,
+        **({"missing_uids": missing} if missing else {}),
         "note": f"Recuperable desde {TRASH_FOLDER!r} en Proton Mail (no se borró definitivamente).",
     }
 
@@ -558,32 +586,37 @@ def _name(value: str, field: str, prefix: str = "") -> str:
     return value
 
 
-def op_label(account: str, folder: str, uid: int, label: str) -> dict[str, Any]:
+def _batch_result(status: str, found: dict[int, bytes], missing: list[int], **extra: Any) -> dict[str, Any]:
+    return {"status": status, **extra, "uids": sorted(found), **({"missing_uids": missing} if missing else {})}
+
+
+def op_label(account: str, folder: str, uids: list[int], label: str) -> dict[str, Any]:
     acct = get_account(account)
     dest = LABEL_PREFIX + _name(label, "label", LABEL_PREFIX)
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)  # Bridge refuses COPY from an EXAMINEd mailbox
-        _fetch_one(conn, uid, _EXISTS, folder)
-        typ, data = conn.uid("COPY", str(int(uid)), _quote(dest))  # copy into a label mailbox = add label
+        found, missing = _fetch_many(conn, uids, _EXISTS, folder)
+        typ, data = conn.uid("COPY", _uid_set(list(found)), _quote(dest))  # copy into a label mailbox = add label
         if typ != "OK":
             raise ValueError(f"No se pudo etiquetar con {label!r} (¿existe? usa create_label): {data!r}")
-    return {"status": "labeled", "account": account, "folder": folder, "uid": int(uid), "label": label}
+    return _batch_result("labeled", found, missing, account=account, folder=folder, label=label)
 
 
-def op_unlabel(account: str, label: str, uid: int) -> dict[str, Any]:
+def op_unlabel(account: str, label: str, uids: list[int]) -> dict[str, Any]:
     acct = get_account(account)
     folder = LABEL_PREFIX + _name(label, "label", LABEL_PREFIX)  # only ever expunge inside Labels/: removes the label, not the mail
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, _EXISTS, folder)
-        for cmd in (("STORE", str(int(uid)), "+FLAGS.SILENT", "(\\Deleted)"), ("EXPUNGE", str(int(uid)))):
+        found, missing = _fetch_many(conn, uids, _EXISTS, folder)
+        uidset = _uid_set(list(found))
+        for cmd in (("STORE", uidset, "+FLAGS.SILENT", "(\\Deleted)"), ("EXPUNGE", uidset)):
             typ, data = conn.uid(*cmd)
             if typ != "OK":
                 raise RuntimeError(f"{cmd[0]} en {folder!r} falló: {data!r}")
-    return {"status": "unlabeled", "account": account, "label": label, "uid": int(uid)}
+    return _batch_result("unlabeled", found, missing, account=account, label=label)
 
 
-def op_move(account: str, folder: str, uid: int, to_folder: str) -> dict[str, Any]:
+def op_move(account: str, folder: str, uids: list[int], to_folder: str) -> dict[str, Any]:
     acct = get_account(account)
     _check_safe(to_folder, "to_folder")
     if to_folder.startswith(FOLDER_PREFIX):
@@ -592,24 +625,25 @@ def op_move(account: str, folder: str, uid: int, to_folder: str) -> dict[str, An
         raise ValueError(f"Destino no permitido {to_folder!r}: usa INBOX, Archive, Spam o Folders/<nombre>")
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, _EXISTS, folder)
-        _move(conn, uid, to_folder)
-    return {"status": "moved", "account": account, "from": folder, "to": to_folder, "uid": int(uid)}
+        found, missing = _fetch_many(conn, uids, _EXISTS, folder)
+        _move(conn, _uid_set(list(found)), to_folder)
+    return _batch_result("moved", found, missing, account=account, **{"from": folder, "to": to_folder})
 
 
-def op_set_flags(account: str, folder: str, uid: int, read: bool | None, starred: bool | None) -> dict[str, Any]:
+def op_set_flags(account: str, folder: str, uids: list[int], read: bool | None, starred: bool | None) -> dict[str, Any]:
     acct = get_account(account)
     changes = [(f, v) for f, v in (("\\Seen", read), ("\\Flagged", starred)) if v is not None]
     if not changes:
         raise ValueError("Indica read y/o starred")
     with imap_session(acct) as conn:
         _select_readonly(conn, folder, readonly=False)
-        _fetch_one(conn, uid, _EXISTS, folder)
+        found, missing = _fetch_many(conn, uids, _EXISTS, folder)
+        uidset = _uid_set(list(found))
         for flag, on in changes:
-            typ, data = conn.uid("STORE", str(int(uid)), "+FLAGS.SILENT" if on else "-FLAGS.SILENT", f"({flag})")
+            typ, data = conn.uid("STORE", uidset, "+FLAGS.SILENT" if on else "-FLAGS.SILENT", f"({flag})")
             if typ != "OK":
                 raise RuntimeError(f"STORE falló: {data!r}")
-    return {"status": "updated", "account": account, "folder": folder, "uid": int(uid), "read": read, "starred": starred}
+    return _batch_result("updated", found, missing, account=account, folder=folder, read=read, starred=starred)
 
 
 def op_create(account: str, name: str, kind: str) -> dict[str, Any]:
@@ -697,7 +731,7 @@ def op_send_draft(account: str, uid: int, confirm_token: str | None) -> dict[str
         typ, data = conn.uid("FETCH", str(int(uid)), _EXISTS)
         if typ == "OK" and _parse_fetch(data):
             try:
-                _move(conn, uid, TRASH_FOLDER)
+                _move(conn, int(uid), TRASH_FOLDER)
             except Exception as exc:  # noqa: BLE001 - mail is already sent; report, don't fail
                 # Bridge may still list the draft for a moment after Proton consumed it.
                 if "not exist" not in str(exc).lower():
@@ -833,28 +867,29 @@ ORGANIZE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotent
 if ENABLE_ORGANIZE:
 
     @server.tool(annotations=ORGANIZE)
-    async def label_email(account: str, uid: int, label: str, folder: str = "INBOX") -> dict[str, Any]:
-        """Añade una etiqueta (label) de Proton a un correo. La etiqueta debe existir (ver list_folders: Labels/...)."""
-        return await _run("label_email", account, op_label, account, folder, uid, label)
+    async def label_email(account: str, uids: list[int], label: str, folder: str = "INBOX") -> dict[str, Any]:
+        """Añade una etiqueta (label) de Proton a uno o varios correos (uids de `folder`, hasta 200).
+        La etiqueta debe existir (ver list_folders: Labels/...)."""
+        return await _run("label_email", account, op_label, account, folder, uids, label)
 
     @server.tool(annotations=ORGANIZE)
-    async def unlabel_email(account: str, label: str, uid: int) -> dict[str, Any]:
-        """Quita una etiqueta. OJO: uid es el del correo DENTRO de la carpeta Labels/<label>
-        (búscalo con search_emails folder='Labels/<label>'). El correo no se borra."""
-        return await _run("unlabel_email", account, op_unlabel, account, label, uid)
+    async def unlabel_email(account: str, label: str, uids: list[int]) -> dict[str, Any]:
+        """Quita una etiqueta de uno o varios correos. OJO: los uids son los DENTRO de la carpeta Labels/<label>
+        (búscalos con search_emails folder='Labels/<label>'). Los correos no se borran."""
+        return await _run("unlabel_email", account, op_unlabel, account, label, uids)
 
     @server.tool(annotations=ORGANIZE)
-    async def move_email(account: str, uid: int, to_folder: str, folder: str = "INBOX") -> dict[str, Any]:
-        """Mueve un correo a INBOX, Archive, Spam o una carpeta propia 'Folders/<nombre>'.
+    async def move_email(account: str, uids: list[int], to_folder: str, folder: str = "INBOX") -> dict[str, Any]:
+        """Mueve uno o varios correos (hasta 200) a INBOX, Archive, Spam o una carpeta propia 'Folders/<nombre>'.
         Para la papelera usa move_to_trash; para etiquetas, label_email."""
-        return await _run("move_email", account, op_move, account, folder, uid, to_folder)
+        return await _run("move_email", account, op_move, account, folder, uids, to_folder)
 
     @server.tool(annotations=ORGANIZE)
     async def mark_email(
-        account: str, uid: int, folder: str = "INBOX", read: bool | None = None, starred: bool | None = None
+        account: str, uids: list[int], folder: str = "INBOX", read: bool | None = None, starred: bool | None = None
     ) -> dict[str, Any]:
-        """Marca un correo como leído/no leído (read) y/o destacado/no destacado (starred)."""
-        return await _run("mark_email", account, op_set_flags, account, folder, uid, read, starred)
+        """Marca uno o varios correos (hasta 200) como leídos/no leídos (read) y/o destacados/no destacados (starred)."""
+        return await _run("mark_email", account, op_set_flags, account, folder, uids, read, starred)
 
     @server.tool(annotations=ORGANIZE.model_copy(update={"idempotentHint": False}))
     async def create_label(account: str, name: str, kind: str = "label") -> dict[str, Any]:
@@ -875,10 +910,10 @@ if ENABLE_ORGANIZE:
 if ENABLE_TRASH:
 
     @server.tool(annotations=DESTRUCTIVE)
-    async def move_to_trash(account: str, uid: int, folder: str = "INBOX") -> dict[str, Any]:
-        """Mueve un correo a la papelera (Trash). Recuperable: nunca borra definitivamente.
-        Confirma con el usuario qué correo es antes de llamarla."""
-        return await _run("move_to_trash", account, op_move_to_trash, account, folder, uid)
+    async def move_to_trash(account: str, uids: list[int], folder: str = "INBOX") -> dict[str, Any]:
+        """Mueve uno o varios correos (hasta 200) a la papelera (Trash). Recuperable: nunca borra definitivamente.
+        Confirma con el usuario qué correos son antes de llamarla."""
+        return await _run("move_to_trash", account, op_move_to_trash, account, folder, uids)
 
 
 if ENABLE_SEND:

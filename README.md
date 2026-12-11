@@ -12,6 +12,8 @@ available too, but **off by default**.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Batches:** `label_email`, `unlabel_email`, `move_email`, `mark_email` and `move_to_trash` take a
+  list of UIDs (up to 200) and report any that weren't found.
 - **Several addresses per account:** `list_accounts` returns each account's sending addresses
   (the ones found in Sent, plus optional `addresses` in `accounts.toml`); `create_draft` takes a
   `from_address`, and replies default to the address the original was sent to. Bridge refuses to
