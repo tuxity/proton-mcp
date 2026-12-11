@@ -429,7 +429,8 @@ def _pdf_text(data: bytes) -> str:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             raise ValueError("The PDF is password-protected")
-        return "\n\n".join((page.extract_text() or "") for page in reader.pages[:MAX_PDF_PAGES]).strip()
+        text = "\n\n".join((page.extract_text() or "") for page in reader.pages[:MAX_PDF_PAGES])
+        return text.replace("\x00", "").strip()  # some fonts map glyphs (e.g. dashes) to NUL
     except ValueError:
         raise
     except Exception as exc:  # malformed PDFs raise all sorts of pypdf errors
