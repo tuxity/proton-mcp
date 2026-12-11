@@ -5,14 +5,16 @@ through Proton Mail Bridge (Proton Drive is planned). Any MCP client can search 
 and write drafts. Organizing (labels, folders, read/starred), moving to trash and sending drafts are
 available too, but **off by default**.
 
-- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `get_attachment`,
-  `create_draft`.
+- **Tools:** `list_accounts`, `list_folders`, `search_emails`, `read_email`, `get_thread`,
+  `get_attachment`, `create_draft`.
   Optional:
   - `ENABLE_ORGANIZE=1`: `label_email`, `unlabel_email`, `move_email` (INBOX, Archive, Spam,
     `Folders/*`), `mark_email` (read, starred), `create_label` (label, folder or `Parent/Child` subfolder), `rename_label`. No mail is deleted.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+- **Conversations:** `get_thread` returns every message of an email's thread (sent ones included),
+  oldest first, matched on Message-ID/References in All Mail (Bridge has no IMAP THREAD).
 - **Replies and forwards:** `create_draft` with `reply_to_uid` threads the reply; with `forward_uid`
   it quotes the original and carries its attachments.
 - **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
@@ -110,5 +112,6 @@ After changing `ENABLE_SEND`, run `docker compose up -d` so Bridge's SMTP forwar
 - "El certificado de Bridge no coincide con el pin": `docker compose restart bridge` re-exports it.
 - Bridge asks to log in again (Proton session expired): rerun `docker compose run --rm bridge init`.
 - Drafts or Trash folder has another name: set `DRAFTS_FOLDER` / `TRASH_FOLDER` on `proton-mail-mcp`.
+- `get_thread` can't open All Mail: in `bridge init`, run `all-mail-visibility show`.
 
 Local testing without a proxy: `DANGEROUSLY_DISABLE_AUTH=1`, against a test IMAP server only.
