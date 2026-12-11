@@ -11,8 +11,7 @@
 #   - manual: Actions -> build -> Run workflow, or `gh workflow run build [-f bridge_version=v3.x.y]`
 name: build
 on:
-  pull_request:
-    paths: ["bridge/**", "mcp/**", ".github/workflows/build.yml"]
+  pull_request:   # every PR, so the required ci-ok check always reports
   push:
     branches: [main]
     paths: ["bridge/**", "mcp/**", ".github/workflows/build.yml"]
