@@ -2,10 +2,13 @@
 proton-mail-mcp — MCP server for Proton Mail via Proton Mail Bridge.
 
 Capabilities:
-  - list accounts / folders, search, read messages  -> read-only (IMAP EXAMINE + BODY.PEEK)
-  - create drafts                                    -> IMAP APPEND to Drafts only
-  - labels, folders, read/starred (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE, no mail is deleted;
-                                                        delete_label removes a label (never a folder)
+  - list accounts / folders (+ counts), search, read messages, threads, attachments
+                                                     -> read-only (IMAP EXAMINE + BODY.PEEK)
+  - create / update drafts (replies, forwards, attachments) -> IMAP APPEND to Drafts only;
+                                                        update moves the old version to Trash
+  - labels, folders, read/starred, import (ENABLE_ORGANIZE=1) -> IMAP COPY/MOVE/STORE/RENAME/APPEND,
+                                                        no mail is deleted; delete_label removes a label
+                                                        (never a folder)
   - move_to_trash (ENABLE_TRASH=1)                   -> IMAP MOVE to Trash, never expunges
   - send_draft (ENABLE_SEND=1)                       -> sends an existing draft via Bridge SMTP,
                                                         only with a confirm token from a preview call
@@ -1096,11 +1099,11 @@ server = MCPServer(
     name="proton-mail",
     title="Proton Mail (solo lectura + borradores)",
     instructions=(
-        "Acceso a los buzones de Proton Mail del usuario vía Proton Bridge. Puedes listar, buscar y leer correos "
-        "y crear borradores. "
+        "Acceso a los buzones de Proton Mail del usuario vía Proton Bridge. Puedes listar, buscar y leer correos, "
+        "hilos y adjuntos, y crear o editar borradores (respuestas, reenvíos, adjuntos). "
         + (
-            "Puedes etiquetar, mover a carpetas/archivo, marcar leído/destacado y borrar etiquetas "
-            "(confirma antes con el usuario). "
+            "Puedes etiquetar, mover a carpetas/archivo, marcar leído/destacado (también en lote), crear y "
+            "renombrar etiquetas/carpetas, importar correos .eml y borrar etiquetas (confirma antes con el usuario). "
             if ENABLE_ORGANIZE
             else ""
         )
