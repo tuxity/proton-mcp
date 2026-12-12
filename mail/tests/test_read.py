@@ -90,3 +90,17 @@ def test_thread(store, call):
     out = call("get_thread", account="test", uid=uid)
     assert [m["from"] for m in out["messages"]].count(ME) == 1 and len(out["messages"]) == 3
     assert out["folder"] == "All Mail"
+
+
+def test_raw_attachment_is_the_original_file(with_attachments, call):
+    import base64
+
+    def raw(i):  # untyped tool (it can return images): the dict comes back as JSON text
+        return json.loads(call("get_attachment", account="test", uid=with_attachments, index=i, raw=True)[0].text)
+
+    out = raw(1)
+    assert out["filename"] == "f.pdf" and base64.b64decode(out["content_base64"]) == make_pdf("Invoice 1234")
+    png = raw(2)
+    assert base64.b64decode(png["content_base64"]) == PNG_1PX
+    eml = raw(4)
+    assert b"Subject: Inner" in base64.b64decode(eml["content_base64"])

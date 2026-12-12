@@ -25,7 +25,8 @@ available too, but **off by default**.
   reply draft carries its parent in its own Message-ID and `send_draft` restores the headers: sent
   with `send_draft`, the reply joins its conversation. Sent from Proton's apps, it doesn't.
 - **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
-  (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB).
+  (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB);
+  with `raw=true`, the original file in base64 (up to 2 MB), to save or upload it elsewhere.
   `create_draft` attaches new files (text or base64) and attachments copied from other emails
   (`attach_from`), up to 25 MB.
 - **Unread counts:** `list_folders(with_counts=true)` returns each folder's total and unread messages.
