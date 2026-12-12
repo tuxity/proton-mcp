@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +35,7 @@ svg { flex: none; }
 .hdr .ttl { flex: 1; min-width: 0; line-height: 1.25; }
 .hdr .ttl b { font-size: 15px; }
 .hdr .sub { font-size: 12px; color: var(--muted); }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-inline-start: 6px; vertical-align: middle; }
 .icon-btn { width: 40px; height: 40px; border: 0; background: transparent; border-radius: 10px; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
 .icon-btn:hover { background: var(--panel); color: var(--text); }
 
@@ -43,13 +43,16 @@ svg { flex: none; }
 .panel:empty { display: none; }
 .row { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; }
 .row > .k { width: 44px; flex: none; font-size: 13px; color: var(--muted); }
+:root:not([lang|=en]) .row > .k { width: 64px; } /* translated labels run longer */
 .row > .v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
-.from { appearance: none; border: 1px solid var(--line); background: var(--chip); border-radius: 8px; padding: 2px 28px 2px 10px; min-height: 32px; font-size: 14px; cursor: pointer; max-width: 100%;
+.from { appearance: none; border: 1px solid var(--line); background: var(--chip); border-radius: 8px; padding-block: 2px; padding-inline: 10px 28px; min-height: 32px; font-size: 14px; cursor: pointer; max-width: 100%;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
   background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; }
+[dir=rtl] .from { background-position: left 9px center, left 14px center; }
+[dir=rtl] .badge svg { transform: scaleX(-1); }
 .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 14px; max-width: 100%; overflow-wrap: anywhere; }
 .chip.bad { border-color: var(--err); color: var(--err); }
-.chip button, .att button { border: 0; background: none; cursor: pointer; color: var(--muted); width: 24px; height: 24px; margin: -2px -6px -2px 0; border-radius: 50%; font-size: 16px; line-height: 1; flex: none; }
+.chip button, .att button { border: 0; background: none; cursor: pointer; color: var(--muted); width: 24px; height: 24px; margin-block: -2px; margin-inline: 0 -6px; border-radius: 50%; font-size: 16px; line-height: 1; flex: none; }
 .chip button:hover, .att button:hover { background: var(--panel); color: var(--text); }
 .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 500; }
 .link:hover { text-decoration: underline; }
@@ -90,7 +93,7 @@ input.subj:focus, textarea:focus { outline: none; border-color: var(--accent); b
 .strip.sent { background: var(--ok-bg); color: var(--ok); font-weight: 600; align-items: center; }
 .strip.error { background: var(--err-bg); color: var(--err); }
 .strip ul { margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
-.strip ul b { color: var(--text); font-weight: 500; display: inline-block; width: 36px; }
+.strip ul b { color: var(--text); font-weight: 500; display: inline-block; min-width: 36px; margin-inline-end: 6px; }
 
 /* actions */
 .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
@@ -117,8 +120,8 @@ input.subj:focus, textarea:focus { outline: none; border-color: var(--accent); b
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
     </div>
     <div class="ttl">
-      <b id="card-title">Email</b><span id="dirty" class="dot" hidden title="Unsaved changes"></span><span id="dirty-sr" class="sr"></span>
-      <div class="sub">Draft · Proton Mail</div>
+      <b id="card-title" data-t="email">Email</b><span id="dirty" class="dot" hidden title="Unsaved changes"></span><span id="dirty-sr" class="sr"></span>
+      <div class="sub"><span data-t="draft">Draft</span> · Proton Mail</div>
     </div>
     <button class="icon-btn" id="copy" data-act="copy" aria-label="Copy email text" title="Copy" hidden>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
@@ -131,6 +134,125 @@ input.subj:focus, textarea:focus { outline: none; border-color: var(--accent); b
 
 <script>
 'use strict';
+// ---- i18n: user-facing strings only; text sent to the model stays English ----
+const I18N = {
+  en: { title: 'Email draft', email: 'Email', draft: 'Draft', copy: 'Copy', copyText: 'Copy email text', unsaved: 'Unsaved changes',
+    from: 'From', to: 'To', cc: 'Cc', bcc: 'Bcc', subject: 'Subject', message: 'Message', addCc: 'Add Cc', addAddr: 'Add address',
+    noSubject: '(no subject)', noRcpt: '(no recipients)', invalid: '(invalid address)', rm: 'Remove {x}', rmAtt: 'Remove attachment {x}',
+    atts: 'Attachments', attachment: 'attachment', edit: 'Edit', send: 'Send…', cancel: 'Cancel', save: 'Save draft', sendNow: 'Send now',
+    tryAgain: 'Try again…', retry: 'Retry', loading: 'Loading draft…', sendFail: "Couldn't send.", sent: 'Sent · {time}', saving: 'Saving…',
+    preparing: 'Preparing…', sending: 'Sending…', fixRed: 'Fix or remove the addresses in red before saving.', copied: 'Copied to clipboard',
+    copyBlocked: 'Copy is blocked here; select the text instead', timeout: 'The host did not answer in time.', wrong: 'Something went wrong.',
+    failed: 'Request failed.', noPreview: 'The server did not return a send preview.', noDraft: 'This result does not name a draft.',
+    reply: 'Reply in thread', send1: 'Send to {x}?', sendN: { one: 'Send to {x} and {n} other?', other: 'Send to {x} and {n} others?' } },
+  zh: { title: '邮件草稿', email: '邮件', draft: '草稿', copy: '复制', copyText: '复制邮件内容', unsaved: '有未保存的更改',
+    from: '发件人', to: '收件人', cc: '抄送', bcc: '密送', subject: '主题', message: '正文', addCc: '添加抄送', addAddr: '添加地址',
+    noSubject: '（无主题）', noRcpt: '（无收件人）', invalid: '（地址无效）', rm: '移除 {x}', rmAtt: '移除附件 {x}',
+    atts: '附件', attachment: '附件', edit: '编辑', send: '发送…', cancel: '取消', save: '保存草稿', sendNow: '立即发送',
+    tryAgain: '重试…', retry: '重试', loading: '正在加载草稿…', sendFail: '发送失败。', sent: '已发送 · {time}', saving: '正在保存…',
+    preparing: '正在准备…', sending: '正在发送…', fixRed: '请先更正或移除标红的地址，再保存。', copied: '已复制到剪贴板',
+    copyBlocked: '此处无法复制，请手动选择文本', timeout: '应用未及时响应。', wrong: '出了点问题。',
+    failed: '请求失败。', noPreview: '服务器未返回发送预览。', noDraft: '此结果未指明草稿。',
+    reply: '会话中的回复', send1: '发送给 {x}？', sendN: '发送给 {x} 和另外 {n} 人？' },
+  hi: { title: 'ईमेल ड्राफ़्ट', email: 'ईमेल', draft: 'ड्राफ़्ट', copy: 'कॉपी करें', copyText: 'ईमेल का टेक्स्ट कॉपी करें', unsaved: 'बदलाव सेव नहीं हुए',
+    from: 'प्रेषक', to: 'प्रति', cc: 'Cc', bcc: 'Bcc', subject: 'विषय', message: 'संदेश', addCc: 'Cc जोड़ें', addAddr: 'पता जोड़ें',
+    noSubject: '(कोई विषय नहीं)', noRcpt: '(कोई प्राप्तकर्ता नहीं)', invalid: '(अमान्य पता)', rm: '{x} हटाएं', rmAtt: 'अटैचमेंट {x} हटाएं',
+    atts: 'अटैचमेंट', attachment: 'अटैचमेंट', edit: 'बदलाव करें', send: 'भेजें…', cancel: 'रद्द करें', save: 'ड्राफ़्ट सेव करें', sendNow: 'अभी भेजें',
+    tryAgain: 'फिर से कोशिश करें…', retry: 'फिर से कोशिश करें', loading: 'ड्राफ़्ट लोड हो रहा है…', sendFail: 'भेजा नहीं जा सका।', sent: 'भेजा गया · {time}', saving: 'सेव हो रहा है…',
+    preparing: 'तैयार हो रहा है…', sending: 'भेजा जा रहा है…', fixRed: 'सेव करने से पहले लाल रंग वाले पते ठीक करें या हटाएं।', copied: 'क्लिपबोर्ड पर कॉपी किया गया',
+    copyBlocked: 'यहां कॉपी नहीं किया जा सकता; इसके बजाय टेक्स्ट चुनें', timeout: 'ऐप ने समय पर जवाब नहीं दिया।', wrong: 'कोई गड़बड़ी हुई।',
+    failed: 'अनुरोध पूरा नहीं हुआ।', noPreview: 'सर्वर ने भेजने की झलक नहीं दी।', noDraft: 'इस नतीजे में किसी ड्राफ़्ट का ज़िक्र नहीं है।',
+    reply: 'थ्रेड में जवाब', send1: '{x} को भेजें?', sendN: { one: '{x} और {n} अन्य व्यक्ति को भेजें?', other: '{x} और {n} अन्य लोगों को भेजें?' } },
+  es: { title: 'Borrador de correo', email: 'Correo', draft: 'Borrador', copy: 'Copiar', copyText: 'Copiar el texto del correo', unsaved: 'Cambios sin guardar',
+    from: 'De', to: 'Para', cc: 'Cc', bcc: 'Cco', subject: 'Asunto', message: 'Mensaje', addCc: 'Añadir Cc', addAddr: 'Añadir dirección',
+    noSubject: '(sin asunto)', noRcpt: '(sin destinatarios)', invalid: '(dirección no válida)', rm: 'Quitar {x}', rmAtt: 'Quitar el archivo adjunto {x}',
+    atts: 'Archivos adjuntos', attachment: 'adjunto', edit: 'Editar', send: 'Enviar…', cancel: 'Cancelar', save: 'Guardar borrador', sendNow: 'Enviar ahora',
+    tryAgain: 'Reintentar…', retry: 'Reintentar', loading: 'Cargando borrador…', sendFail: 'No se pudo enviar.', sent: 'Enviado · {time}', saving: 'Guardando…',
+    preparing: 'Preparando…', sending: 'Enviando…', fixRed: 'Corrige o quita las direcciones en rojo antes de guardar.', copied: 'Copiado al portapapeles',
+    copyBlocked: 'Aquí no se puede copiar; selecciona el texto', timeout: 'La aplicación no respondió a tiempo.', wrong: 'Algo salió mal.',
+    failed: 'Error en la solicitud.', noPreview: 'El servidor no devolvió la vista previa del envío.', noDraft: 'Este resultado no indica ningún borrador.',
+    reply: 'Respuesta en la conversación', send1: '¿Enviar a {x}?', sendN: '¿Enviar a {x} y {n} más?' },
+  fr: { title: 'Brouillon d’e-mail', email: 'E-mail', draft: 'Brouillon', copy: 'Copier', copyText: 'Copier le texte de l’e-mail', unsaved: 'Modifications non enregistrées',
+    from: 'De', to: 'À', cc: 'Cc', bcc: 'Cci', subject: 'Objet', message: 'Message', addCc: 'Ajouter Cc', addAddr: 'Ajouter une adresse',
+    noSubject: '(sans objet)', noRcpt: '(aucun destinataire)', invalid: '(adresse non valide)', rm: 'Retirer {x}', rmAtt: 'Retirer la pièce jointe {x}',
+    atts: 'Pièces jointes', attachment: 'pièce jointe', edit: 'Modifier', send: 'Envoyer…', cancel: 'Annuler', save: 'Enregistrer le brouillon', sendNow: 'Envoyer maintenant',
+    tryAgain: 'Réessayer…', retry: 'Réessayer', loading: 'Chargement du brouillon…', sendFail: 'Échec de l’envoi.', sent: 'Envoyé · {time}', saving: 'Enregistrement…',
+    preparing: 'Préparation…', sending: 'Envoi…', fixRed: 'Corrigez ou retirez les adresses en rouge avant d’enregistrer.', copied: 'Copié dans le presse-papiers',
+    copyBlocked: 'Copie impossible ici ; sélectionnez le texte', timeout: 'L’application n’a pas répondu à temps.', wrong: 'Une erreur s’est produite.',
+    failed: 'La requête a échoué.', noPreview: 'Le serveur n’a pas renvoyé d’aperçu de l’envoi.', noDraft: 'Ce résultat ne désigne aucun brouillon.',
+    reply: 'Réponse dans la conversation', send1: 'Envoyer à {x} ?', sendN: { one: 'Envoyer à {x} et {n} autre personne ?', other: 'Envoyer à {x} et {n} autres personnes ?' } },
+  ar: { title: 'مسودة رسالة', email: 'رسالة', draft: 'مسودة', copy: 'نسخ', copyText: 'نسخ نص الرسالة', unsaved: 'تغييرات غير محفوظة',
+    from: 'من', to: 'إلى', cc: 'نسخة', bcc: 'نسخة مخفية', subject: 'الموضوع', message: 'الرسالة', addCc: 'إضافة نسخة', addAddr: 'إضافة عنوان',
+    noSubject: '(بلا موضوع)', noRcpt: '(بلا مستلمين)', invalid: '(عنوان غير صالح)', rm: 'إزالة {x}', rmAtt: 'إزالة المرفق {x}',
+    atts: 'المرفقات', attachment: 'مرفق', edit: 'تعديل', send: 'إرسال…', cancel: 'إلغاء', save: 'حفظ المسودة', sendNow: 'إرسال الآن',
+    tryAgain: 'إعادة المحاولة…', retry: 'إعادة المحاولة', loading: 'جارٍ تحميل المسودة…', sendFail: 'تعذّر الإرسال.', sent: 'تم الإرسال · {time}', saving: 'جارٍ الحفظ…',
+    preparing: 'جارٍ التحضير…', sending: 'جارٍ الإرسال…', fixRed: 'صحّح العناوين المميّزة بالأحمر أو أزلها قبل الحفظ.', copied: 'تم النسخ إلى الحافظة',
+    copyBlocked: 'النسخ غير متاح هنا؛ حدّد النص بدلاً من ذلك', timeout: 'لم يستجب التطبيق في الوقت المحدد.', wrong: 'حدث خطأ ما.',
+    failed: 'تعذّر تنفيذ الطلب.', noPreview: 'لم يُرجع الخادم معاينة للإرسال.', noDraft: 'هذه النتيجة لا تحدد أي مسودة.',
+    reply: 'رد ضمن المحادثة', send1: 'هل تريد الإرسال إلى {x}؟', sendN: { one: 'هل تريد الإرسال إلى {x} وشخص آخر؟', two: 'هل تريد الإرسال إلى {x} وشخصين آخرين؟',
+      few: 'هل تريد الإرسال إلى {x} و{n} أشخاص آخرين؟', many: 'هل تريد الإرسال إلى {x} و{n} شخصًا آخر؟', other: 'هل تريد الإرسال إلى {x} و{n} شخص آخر؟' } },
+  bn: { title: 'ইমেলের খসড়া', email: 'ইমেল', draft: 'খসড়া', copy: 'কপি করুন', copyText: 'ইমেলের টেক্সট কপি করুন', unsaved: 'পরিবর্তন সেভ করা হয়নি',
+    from: 'প্রেরক', to: 'প্রাপক', cc: 'Cc', bcc: 'Bcc', subject: 'বিষয়', message: 'বার্তা', addCc: 'Cc যোগ করুন', addAddr: 'ঠিকানা যোগ করুন',
+    noSubject: '(কোনো বিষয় নেই)', noRcpt: '(কোনো প্রাপক নেই)', invalid: '(ঠিকানাটি সঠিক নয়)', rm: '{x} সরান', rmAtt: 'সংযুক্তি {x} সরান',
+    atts: 'সংযুক্তি', attachment: 'সংযুক্তি', edit: 'সম্পাদনা', send: 'পাঠান…', cancel: 'বাতিল', save: 'খসড়া সেভ করুন', sendNow: 'এখনই পাঠান',
+    tryAgain: 'আবার চেষ্টা করুন…', retry: 'আবার চেষ্টা করুন', loading: 'খসড়া লোড হচ্ছে…', sendFail: 'পাঠানো যায়নি।', sent: 'পাঠানো হয়েছে · {time}', saving: 'সেভ হচ্ছে…',
+    preparing: 'প্রস্তুত হচ্ছে…', sending: 'পাঠানো হচ্ছে…', fixRed: 'সেভ করার আগে লাল চিহ্নিত ঠিকানাগুলো ঠিক করুন বা সরান।', copied: 'ক্লিপবোর্ডে কপি করা হয়েছে',
+    copyBlocked: 'এখানে কপি করা যাচ্ছে না; টেক্সটটি সিলেক্ট করুন', timeout: 'অ্যাপ সময়মতো সাড়া দেয়নি।', wrong: 'কোনো সমস্যা হয়েছে।',
+    failed: 'অনুরোধটি ব্যর্থ হয়েছে।', noPreview: 'সার্ভার পাঠানোর প্রিভিউ দেয়নি।', noDraft: 'এই ফলাফলে কোনো খসড়ার উল্লেখ নেই।',
+    reply: 'থ্রেডে উত্তর', send1: '{x}-কে পাঠাবেন?', sendN: '{x} এবং আরও {n} জনকে পাঠাবেন?' },
+  pt: { title: 'Rascunho de e-mail', email: 'E-mail', draft: 'Rascunho', copy: 'Copiar', copyText: 'Copiar o texto do e-mail', unsaved: 'Alterações não salvas',
+    from: 'De', to: 'Para', cc: 'Cc', bcc: 'Cco', subject: 'Assunto', message: 'Mensagem', addCc: 'Adicionar Cc', addAddr: 'Adicionar endereço',
+    noSubject: '(sem assunto)', noRcpt: '(sem destinatários)', invalid: '(endereço inválido)', rm: 'Remover {x}', rmAtt: 'Remover o anexo {x}',
+    atts: 'Anexos', attachment: 'anexo', edit: 'Editar', send: 'Enviar…', cancel: 'Cancelar', save: 'Salvar rascunho', sendNow: 'Enviar agora',
+    tryAgain: 'Tentar novamente…', retry: 'Tentar novamente', loading: 'Carregando rascunho…', sendFail: 'Não foi possível enviar.', sent: 'Enviado · {time}', saving: 'Salvando…',
+    preparing: 'Preparando…', sending: 'Enviando…', fixRed: 'Corrija ou remova os endereços em vermelho antes de salvar.', copied: 'Copiado para a área de transferência',
+    copyBlocked: 'Não é possível copiar aqui; selecione o texto', timeout: 'O app não respondeu a tempo.', wrong: 'Algo deu errado.',
+    failed: 'Falha na solicitação.', noPreview: 'O servidor não retornou uma prévia do envio.', noDraft: 'Este resultado não indica nenhum rascunho.',
+    reply: 'Resposta na conversa', send1: 'Enviar para {x}?', sendN: { one: 'Enviar para {x} e mais {n} pessoa?', other: 'Enviar para {x} e mais {n} pessoas?' } },
+  ru: { title: 'Черновик письма', email: 'Письмо', draft: 'Черновик', copy: 'Копировать', copyText: 'Копировать текст письма', unsaved: 'Есть несохранённые изменения',
+    from: 'От', to: 'Кому', cc: 'Копия', bcc: 'Скрытая копия', subject: 'Тема', message: 'Текст письма', addCc: 'Добавить копию', addAddr: 'Добавить адрес',
+    noSubject: '(без темы)', noRcpt: '(нет получателей)', invalid: '(неверный адрес)', rm: 'Удалить {x}', rmAtt: 'Удалить вложение {x}',
+    atts: 'Вложения', attachment: 'вложение', edit: 'Изменить', send: 'Отправить…', cancel: 'Отмена', save: 'Сохранить черновик', sendNow: 'Отправить',
+    tryAgain: 'Повторить…', retry: 'Повторить', loading: 'Загрузка черновика…', sendFail: 'Не удалось отправить.', sent: 'Отправлено · {time}', saving: 'Сохранение…',
+    preparing: 'Подготовка…', sending: 'Отправка…', fixRed: 'Перед сохранением исправьте или удалите адреса, выделенные красным.', copied: 'Скопировано в буфер обмена',
+    copyBlocked: 'Здесь копирование недоступно — выделите текст вручную', timeout: 'Приложение не ответило вовремя.', wrong: 'Что-то пошло не так.',
+    failed: 'Ошибка запроса.', noPreview: 'Сервер не вернул предпросмотр отправки.', noDraft: 'В этом результате не указан черновик.',
+    reply: 'Ответ в цепочке', send1: 'Отправить письмо {x}?', sendN: { one: 'Отправить письмо {x} и ещё {n} получателю?', other: 'Отправить письмо {x} и ещё {n} получателям?' } },
+  ur: { title: 'ای میل کا مسودہ', email: 'ای میل', draft: 'مسودہ', copy: 'کاپی کریں', copyText: 'ای میل کا متن کاپی کریں', unsaved: 'غیر محفوظ تبدیلیاں',
+    from: 'منجانب', to: 'بنام', cc: 'Cc', bcc: 'Bcc', subject: 'موضوع', message: 'پیغام', addCc: 'Cc شامل کریں', addAddr: 'پتہ شامل کریں',
+    noSubject: '(کوئی موضوع نہیں)', noRcpt: '(کوئی وصول کنندہ نہیں)', invalid: '(غلط پتہ)', rm: '{x} ہٹائیں', rmAtt: 'منسلکہ {x} ہٹائیں',
+    atts: 'منسلکات', attachment: 'منسلکہ', edit: 'ترمیم کریں', send: 'بھیجیں…', cancel: 'منسوخ کریں', save: 'مسودہ محفوظ کریں', sendNow: 'ابھی بھیجیں',
+    tryAgain: 'دوبارہ کوشش کریں…', retry: 'دوبارہ کوشش کریں', loading: 'مسودہ لوڈ ہو رہا ہے…', sendFail: 'بھیجا نہیں جا سکا۔', sent: 'بھیج دیا گیا · {time}', saving: 'محفوظ ہو رہا ہے…',
+    preparing: 'تیار ہو رہا ہے…', sending: 'بھیجا جا رہا ہے…', fixRed: 'محفوظ کرنے سے پہلے سرخ پتوں کو درست کریں یا ہٹا دیں۔', copied: 'کلپ بورڈ پر کاپی ہو گیا',
+    copyBlocked: 'یہاں کاپی نہیں ہو سکتا؛ اس کے بجائے متن منتخب کریں', timeout: 'ایپ نے وقت پر جواب نہیں دیا۔', wrong: 'کچھ غلط ہو گیا۔',
+    failed: 'درخواست ناکام ہو گئی۔', noPreview: 'سرور نے بھیجنے کا پیش منظر نہیں دیا۔', noDraft: 'اس نتیجے میں کسی مسودے کا ذکر نہیں۔',
+    reply: 'تھریڈ میں جواب', send1: '{x} کو بھیجیں؟', sendN: { one: '{x} اور {n} دوسرے شخص کو بھیجیں؟', other: '{x} اور {n} دیگر افراد کو بھیجیں؟' } },
+};
+const hashLang = (/[#&]lang=([\w-]+)/.exec(location.hash) || [])[1]; // test hook only
+let tag = 'en', lang = 'en', tz;
+// Translations are trusted constants; callers pass vars already escaped.
+function t(k, v = {}) {
+  let s = I18N[lang][k] ?? I18N.en[k];
+  if (typeof s === 'object') s = s[new Intl.PluralRules(tag).select(v.n)] || s.other;
+  return s.replace(/\{(\w+)\}/g, (_, x) => x === 'n' ? new Intl.NumberFormat(tag).format(v.n) : v[x] ?? '');
+}
+function setLocale(loc) {
+  let l = hashLang || loc || navigator.language || 'en';
+  try { l = Intl.getCanonicalLocales(l)[0]; } catch { l = 'en'; }
+  lang = l.split('-')[0];
+  if (!I18N[lang]) { lang = 'en'; l = 'en'; }
+  tag = l;
+  const h = document.documentElement;
+  h.lang = tag; h.dir = lang === 'ar' || lang === 'ur' ? 'rtl' : 'ltr';
+  document.title = t('title');
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+  const c = document.getElementById('copy'); c.setAttribute('aria-label', t('copyText')); c.title = t('copy');
+  document.getElementById('dirty').title = t('unsaved');
+}
+const fmtTime = d => {
+  const o = { hour: 'numeric', minute: '2-digit' };
+  try { return new Intl.DateTimeFormat(tag, { ...o, timeZone: tz }).format(d); } catch { return new Intl.DateTimeFormat(tag, o).format(d); }
+};
 // ---- MCP Apps bridge (JSON-RPC 2.0 over postMessage) ----
 let nextId = 1;
 const pending = new Map();
@@ -139,19 +261,24 @@ const notify = (method, params) => post(params ? { jsonrpc: '2.0', method, param
 function request(method, params, ms = 120000) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    const t = setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer in time.')); }, ms);
-    pending.set(id, { resolve: r => { clearTimeout(t); resolve(r); }, reject: e => { clearTimeout(t); reject(e); } });
+    const tm = setTimeout(() => { pending.delete(id); reject(new Error(t('timeout'))); }, ms);
+    pending.set(id, { resolve: r => { clearTimeout(tm); resolve(r); }, reject: e => { clearTimeout(tm); reject(e); } });
     post({ jsonrpc: '2.0', id, method, params });
   });
 }
-const resultText = r => (r && Array.isArray(r.content) && r.content.find(c => c && c.type === 'text') || {}).text || 'Something went wrong.';
+const resultText = r => (r && Array.isArray(r.content) && r.content.find(c => c && c.type === 'text') || {}).text || t('wrong');
 async function callTool(name, args) {
   const r = await request('tools/call', { name, arguments: args });
   if (!r || r.isError) throw new Error(resultText(r));
   return r.structuredContent || {};
 }
 const tellModel = text => request('ui/update-model-context', { content: [{ type: 'text', text }] }).catch(() => {});
-const applyCtx = c => { if (c && (c.theme === 'light' || c.theme === 'dark')) document.documentElement.dataset.theme = c.theme; };
+function applyCtx(c) {
+  if (!c) return;
+  if (c.theme === 'light' || c.theme === 'dark') document.documentElement.dataset.theme = c.theme;
+  if (c.timeZone) tz = c.timeZone;
+  if (c.locale || c.timeZone) { if (c.locale) setLocale(c.locale); render(); }
+}
 
 window.addEventListener('message', e => {
   if (e.source !== window.parent) return;
@@ -160,7 +287,7 @@ window.addEventListener('message', e => {
   if (m.method === undefined) { // response to one of our requests
     const p = pending.get(m.id); if (!p) return;
     pending.delete(m.id);
-    return m.error ? p.reject(new Error(m.error.message || 'Request failed')) : p.resolve(m.result);
+    return m.error ? p.reject(new Error(m.error.message || t('failed'))) : p.resolve(m.result);
   }
   const p = m.params || {};
   switch (m.method) {
@@ -190,13 +317,14 @@ let toolArgs = {}, account = null, uid = null;
 let D = null;          // draft as the server last returned it
 let W = null;          // working copy while editing
 let P = null;          // send_draft preview (server values)
-let state = 'loading', showCc = false, sentAt = '', failMsg = '', note = '';
+let state = 'loading', showCc = false, sentAt = null, failMsg = '', note = '';
 const card = document.getElementById('card'), panel = document.getElementById('panel'),
       strip = document.getElementById('strip'), actions = document.getElementById('actions');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isEmail = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(s);
 const arr = v => Array.isArray(v) ? v.map(String) : [];
-const fmtSize = b => !(b >= 0) ? '' : b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+const fmtSize = b => { const n = (x, d = 0) => new Intl.NumberFormat(tag, { maximumFractionDigits: d, minimumFractionDigits: d }).format(x);
+  return !(b >= 0) ? '' : b < 1024 ? n(b) + ' B' : b < 1048576 ? n(Math.round(b / 1024)) + ' KB' : n(b / 1048576, 1) + ' MB'; };
 const icon = {
   reply: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>',
   file: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
@@ -213,7 +341,7 @@ function normalize(sc) {
     subject: String(sc.subject || ''), body: String(sc.body || '').replace(/\r\n?/g, '\n'),
     // get_draft gives objects; a sent result gives plain names
     attachments: (Array.isArray(sc.attachments) ? sc.attachments : []).map(a =>
-      a && typeof a === 'object' ? { index: a.index, filename: String(a.filename || 'attachment'), size: fmtSize(a.size_bytes) } : { filename: String(a), size: '' }),
+      a && typeof a === 'object' ? { index: a.index, filename: a.filename ? String(a.filename) : '', size: a.size_bytes } : { filename: String(a) }),
     reply: sc.reply === true,
   };
 }
@@ -229,7 +357,7 @@ function onToolResult(r) {
 }
 
 async function loadDraft(preview) {
-  if (account == null || uid == null) { failMsg = 'This result does not name a draft.'; return setState('fail'); }
+  if (account == null || uid == null) { failMsg = t('noDraft'); return setState('fail'); }
   setState('loading');
   try {
     D = normalize(await callTool('get_draft', { account, uid }));
@@ -237,56 +365,57 @@ async function loadDraft(preview) {
   } catch (err) { failMsg = err.message; setState('fail'); }
 }
 
-const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const now = () => new Date();
 
 // ---- rendering (every untrusted value goes through esc) ----
-const chips = list => list.map(a => `<span class="chip">${esc(a)}</span>`).join('');
+const bdi = a => `<bdi>${esc(a)}</bdi>`; // addresses keep their own direction
+const chips = list => list.map(a => `<span class="chip">${bdi(a)}</span>`).join('');
 const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
 function attHTML(d, editable) {
   const list = d.attachments.filter(a => !(editable && W.rm.includes(a.index)));
-  return list.length ? `<div class="atts" aria-label="Attachments">${list.map(a =>
-    `<span class="att">${icon.file}<span>${esc(a.filename)}</span>${a.size ? `<small>${esc(a.size)}</small>` : ''}${editable && a.index != null
-      ? `<button type="button" data-act="rm-att" data-i="${esc(a.index)}" aria-label="Remove attachment ${esc(a.filename)}">×</button>` : ''}</span>`).join('')}</div>` : '';
+  return list.length ? `<div class="atts" aria-label="${t('atts')}">${list.map(a =>
+    `<span class="att">${icon.file}<span dir="auto">${esc(a.filename || t('attachment'))}</span>${fmtSize(a.size) ? `<small dir="ltr">${fmtSize(a.size)}</small>` : ''}${editable && a.index != null
+      ? `<button type="button" data-act="rm-att" data-i="${esc(a.index)}" aria-label="${t('rmAtt', { x: esc(a.filename || t('attachment')) })}">×</button>` : ''}</span>`).join('')}</div>` : '';
 }
 
 function viewHTML() {
-  return `${row('From', esc(D.from))}
-    ${row('To', chips(D.to))}
-    ${D.cc.length ? row('Cc', chips(D.cc)) : ''}
-    ${D.bcc.length ? row('Bcc', chips(D.bcc)) : ''}
+  return `${row(t('from'), bdi(D.from))}
+    ${row(t('to'), chips(D.to))}
+    ${D.cc.length ? row(t('cc'), chips(D.cc)) : ''}
+    ${D.bcc.length ? row(t('bcc'), chips(D.bcc)) : ''}
     <hr>
-    ${D.reply ? `<span class="badge">${icon.reply}Reply in thread</span>` : ''}
-    <h2 class="subject">${esc(D.subject) || '<span style="color:var(--muted)">(no subject)</span>'}</h2>
-    <p class="body" id="body">${esc(D.body)}</p>
+    ${D.reply ? `<span class="badge">${icon.reply}${t('reply')}</span>` : ''}
+    <h2 class="subject" dir="auto">${esc(D.subject) || `<span style="color:var(--muted)">${t('noSubject')}</span>`}</h2>
+    <p class="body" id="body" dir="auto">${esc(D.body)}</p>
     ${attHTML(D, false)}`;
 }
 
 function chipField(field, label) {
   return `<div class="row edit"><label class="k" for="in-${field}">${label}</label>
-    <div class="field">${W[field].map((a, i) => `<span class="chip ${isEmail(a) ? '' : 'bad'}">${esc(a)}${isEmail(a) ? '' : '<span class="sr"> (invalid address)</span>'}<button type="button" data-act="rm" data-field="${field}" data-i="${i}" aria-label="Remove ${esc(a)}">×</button></span>`).join('')}
-      <input id="in-${field}" data-chips="${field}" type="email" autocomplete="off" placeholder="${W[field].length ? '' : 'Add address'}"></div></div>`;
+    <div class="field">${W[field].map((a, i) => `<span class="chip ${isEmail(a) ? '' : 'bad'}">${bdi(a)}${isEmail(a) ? '' : `<span class="sr"> ${t('invalid')}</span>`}<button type="button" data-act="rm" data-field="${field}" data-i="${i}" aria-label="${t('rm', { x: esc(a) })}">×</button></span>`).join('')}
+      <input id="in-${field}" data-chips="${field}" type="email" dir="auto" autocomplete="off" placeholder="${W[field].length ? '' : t('addAddr')}"></div></div>`;
 }
 
 function editHTML() {
-  return `<div class="row"><label class="k" for="from">From</label><span class="v">
+  return `<div class="row"><label class="k" for="from">${t('from')}</label><span class="v">
       <select id="from" class="from" data-field="from">${W.send.map(o => `<option value="${esc(o)}" ${o === W.from ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></span></div>
-    ${chipField('to', 'To')}
-    ${showCc || W.cc.length ? chipField('cc', 'Cc') : `<div class="row"><span class="k"></span><span class="v"><button class="link" data-act="show-cc">Add Cc</button></span></div>`}
-    ${W.bcc.length ? row('Bcc', chips(W.bcc)) : ''}
+    ${chipField('to', t('to'))}
+    ${showCc || W.cc.length ? chipField('cc', t('cc')) : `<div class="row"><span class="k"></span><span class="v"><button class="link" data-act="show-cc">${t('addCc')}</button></span></div>`}
+    ${W.bcc.length ? row(t('bcc'), chips(W.bcc)) : ''}
     <hr>
-    <label class="sr" for="subj">Subject</label>
-    <input id="subj" class="subj" data-field="subject" value="${esc(W.subject)}" placeholder="Subject">
-    <label class="sr" for="bodyta">Message</label>
-    <textarea id="bodyta" data-field="body">${esc(W.body)}</textarea>
+    <label class="sr" for="subj">${t('subject')}</label>
+    <input id="subj" class="subj" dir="auto" data-field="subject" value="${esc(W.subject)}" placeholder="${t('subject')}">
+    <label class="sr" for="bodyta">${t('message')}</label>
+    <textarea id="bodyta" dir="auto" data-field="body">${esc(W.body)}</textarea>
     ${attHTML(W, true)}`;
 }
 
 function confirmHTML() {
   const all = [...arr(P.to), ...arr(P.cc), ...arr(P.bcc)], n = all.length - 1;
-  const q = `Send to ${esc(all[0] || '(no recipients)')}${n > 0 ? ` and ${n} other${n > 1 ? 's' : ''}` : ''}?`;
+  const x = all[0] ? bdi(all[0]) : t('noRcpt'), q = n > 0 ? t('sendN', { x, n }) : t('send1', { x });
   if (n < 1) return `<div><b>${q}</b></div>`;
   return `<div><b>${q}</b><ul>${['to', 'cc', 'bcc'].filter(f => arr(P[f]).length).map(f =>
-    `<li><b>${f[0].toUpperCase() + f.slice(1)}</b>${arr(P[f]).map(esc).join(', ')}</li>`).join('')}</ul></div>`;
+    `<li><b>${t(f)}</b>${new Intl.ListFormat(tag, { type: 'unit' }).format(arr(P[f]).map(bdi))}</li>`).join('')}</ul></div>`;
 }
 
 function changes() {
@@ -301,7 +430,7 @@ function changes() {
 function markDirty() {
   const d = state === 'edit' && !!W && Object.keys(changes()).length > 0;
   document.getElementById('dirty').hidden = !d;
-  document.getElementById('dirty-sr').textContent = d ? ' (unsaved changes)' : '';
+  document.getElementById('dirty-sr').textContent = d ? ` (${t('unsaved')})` : '';
 }
 
 function render(focusId) {
@@ -309,26 +438,26 @@ function render(focusId) {
   card.setAttribute('aria-busy', state === 'loading');
   document.getElementById('copy').hidden = !D || state === 'loading';
   panel.innerHTML = state === 'loading'
-    ? '<span class="sr">Loading draft…</span><div class="sk s"></div><div class="sk m"></div><hr><div class="sk m"></div><div class="sk"></div><div class="sk"></div><div class="sk s"></div>'
+    ? `<span class="sr">${t('loading')}</span><div class="sk s"></div><div class="sk m"></div><hr><div class="sk m"></div><div class="sk"></div><div class="sk"></div><div class="sk s"></div>`
     : state === 'fail' ? '' : state === 'edit' ? editHTML() : viewHTML();
   markDirty();
 
   const err = msg => `${icon.warn}<div>${esc(msg)}</div>`;
   strip.className = 'strip ' + ({ confirm: 'confirm', sent: 'sent', fail: 'error', senderr: 'error' }[state] || (note ? 'error' : ''));
   strip.innerHTML = {
-    loading: '<span class="sr">Loading draft…</span>',
+    loading: `<span class="sr">${t('loading')}</span>`,
     confirm: P ? confirmHTML() : '',
-    sent: `${icon.check}<span>Sent · ${esc(sentAt)}</span>`,
+    sent: `${icon.check}<span>${t('sent', { time: sentAt ? esc(fmtTime(sentAt)) : '' })}</span>`,
     fail: err(failMsg),
-    senderr: `${icon.warn}<div><b>Couldn't send.</b> ${esc(note)}</div>`,
+    senderr: `${icon.warn}<div><b>${t('sendFail')}</b> ${esc(note)}</div>`,
   }[state] || (note ? err(note) : '');
 
   actions.innerHTML = {
-    view: '<button class="btn" data-act="edit">Edit</button><button class="btn primary" data-act="send">Send…</button>',
-    edit: '<button class="btn" data-act="cancel-edit">Cancel</button><button class="btn primary" data-act="save">Save draft</button>',
-    confirm: '<button class="btn" data-act="cancel-send">Cancel</button><button class="btn primary" data-act="send-now">Send now</button>',
-    senderr: '<button class="btn" data-act="edit">Edit</button><button class="btn primary" data-act="send">Try again…</button>',
-    fail: account != null && uid != null ? '<button class="btn primary" data-act="retry">Retry</button>' : '',
+    view: `<button class="btn" data-act="edit">${t('edit')}</button><button class="btn primary" data-act="send">${t('send')}</button>`,
+    edit: `<button class="btn" data-act="cancel-edit">${t('cancel')}</button><button class="btn primary" data-act="save">${t('save')}</button>`,
+    confirm: `<button class="btn" data-act="cancel-send">${t('cancel')}</button><button class="btn primary" data-act="send-now">${t('sendNow')}</button>`,
+    senderr: `<button class="btn" data-act="edit">${t('edit')}</button><button class="btn primary" data-act="send">${t('tryAgain')}</button>`,
+    fail: account != null && uid != null ? `<button class="btn primary" data-act="retry">${t('retry')}</button>` : '',
   }[state] || '';
 
   if (state === 'edit') grow(document.getElementById('bodyta'));
@@ -357,10 +486,10 @@ function pushChip(input) {
 // ---- actions ----
 async function save(btn) {
   panel.querySelectorAll('[data-chips]').forEach(pushChip); // text typed but not yet turned into a chip
-  if ([...W.to, ...W.cc].some(a => !isEmail(a))) { note = 'Fix or remove the addresses in red before saving.'; return render(); }
+  if ([...W.to, ...W.cc].some(a => !isEmail(a))) { note = t('fixRed'); return render(); }
   const c = changes();
   if (!Object.keys(c).length) return setState('view');
-  busy(btn, 'Saving…');
+  busy(btn, t('saving'));
   try {
     const sc = await callTool('update_draft', { account, uid, ...c });
     if (sc.uid != null) uid = sc.uid;
@@ -371,16 +500,16 @@ async function save(btn) {
 }
 
 async function preview(btn) {
-  busy(btn, 'Preparing…');
+  busy(btn, t('preparing'));
   try {
     const sc = await callTool('send_draft', { account, uid });
-    if (sc.status !== 'preview_not_sent' || !sc.confirm_token) throw new Error('The server did not return a send preview.');
+    if (sc.status !== 'preview_not_sent' || !sc.confirm_token) throw new Error(t('noPreview'));
     P = sc; setState('confirm');
   } catch (err) { setState('senderr', null, err.message); }
 }
 
 async function sendNow(btn) {
-  busy(btn, 'Sending…');
+  busy(btn, t('sending'));
   try {
     await callTool('send_draft', { account, uid, confirm_token: P.confirm_token });
     D = { ...D, ...normalize({ ...P, body: D.body, reply: D.reply }) };
@@ -404,10 +533,10 @@ card.addEventListener('click', async e => {
     case 'rm-att': W.rm.push(+a.dataset.i); return render('bodyta');
     case 'copy': {
       if (!D) return;
-      const d = W || D, text = [`From: ${d.from}`, `To: ${d.to.join(', ')}`, d.cc.length ? `Cc: ${d.cc.join(', ')}` : null,
-        `Subject: ${d.subject}`, '', d.body].filter(x => x !== null).join('\n');
-      try { await navigator.clipboard.writeText(text); announce('Copied to clipboard'); }
-      catch { announce('Copy is blocked here; select the text instead'); }
+      const d = W || D, text = [`${t('from')}: ${d.from}`, `${t('to')}: ${d.to.join(', ')}`, d.cc.length ? `${t('cc')}: ${d.cc.join(', ')}` : null,
+        `${t('subject')}: ${d.subject}`, '', d.body].filter(x => x !== null).join('\n');
+      try { await navigator.clipboard.writeText(text); announce(t('copied')); }
+      catch { announce(t('copyBlocked')); }
     }
   }
 });
@@ -435,6 +564,7 @@ card.addEventListener('focusout', e => {
   }
 });
 
+setLocale();
 render();
 </script>
 </body>
