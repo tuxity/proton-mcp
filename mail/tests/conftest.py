@@ -263,6 +263,7 @@ def store(monkeypatch):
     S._ADDR_CACHE.clear()
     S._USED_TOKENS.clear()
     S._LINKS.clear()
+    S._UPLOADS.clear()
     FakeSMTP.sent = []
     return st
 

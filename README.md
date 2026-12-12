@@ -12,7 +12,7 @@ changes your mailbox is **off by default**. Proton Drive is planned.
 | `ENABLE_ORGANIZE=1` | `label_email` `unlabel_email` `move_email` `mark_email` `create_label` `rename_label` `delete_label` |
 | `ENABLE_TRASH=1` | `move_to_trash` (never deletes permanently) |
 | `ENABLE_SEND=1` | `send_draft` (preview + confirm token, then sends) |
-| `ENABLE_ATTACHMENT_LINKS=1` | `get_attachment_link` (single-use download link, see below) |
+| `ENABLE_ATTACHMENT_LINKS=1` | `get_attachment_link`, `get_upload_link` (single-use file links, see below) |
 
 Drafts support replies, forwards, attachments and any of your addresses. Batch tools take up to
 200 emails. Clients ask before each `send_draft`, `move_to_trash` and `delete_label`: never set
@@ -55,8 +55,9 @@ Then add `https://<your-hostname>/mcp` to your client. Update with
 - **Replies stay in their thread only when sent with `send_draft`.** Bridge drops the reply
   headers from drafts ([proton-bridge#526](https://github.com/ProtonMail/proton-bridge/pull/526));
   `send_draft` puts them back, Proton's apps don't.
-- **Attachment links** skip the JWT (the random, single-use, 10-minute token is the credential):
-  your proxy must let `GET /files/*` through without login.
+- **File links** let a remote client (e.g. a cloud sandbox) download an attachment or upload a file
+  to attach, without copying bytes through the model. They skip the JWT (the random, single-use,
+  10-minute token is the credential): your proxy must let `/files/*` through without login.
 - **Telemetry:** Bridge sends none if it's off in your Proton account's privacy settings.
 - `get_thread` needs All Mail: run `all-mail-visibility show` in `bridge init`.
 - Filters, auto-forwarding and other account settings aren't reachable through Bridge.

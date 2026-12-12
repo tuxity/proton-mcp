@@ -86,3 +86,18 @@ def test_update_draft(store, call):
     assert first["uid"] not in store.boxes["Drafts"].msgs and len(store.boxes["Trash"].msgs) == 1
     with pytest.raises(ValueError):
         call("update_draft", account="test", uid=out["uid"], remove_attachments=[7])
+
+
+def test_attach_an_uploaded_file(store, call):
+    link = call("get_upload_link")
+    assert link["url"] == f"https://mcp.example.com/files/{link['upload_id']}"
+    assert S.store_upload(link["upload_id"], PNG_1PX, "image/png")
+    out = call("create_draft", account="test", to=["bob@example.com"], body="x",
+               attachments=[{"filename": "photo.png", "upload_id": link["upload_id"]}])
+    part = next(stored(store, out["uid"]).iter_attachments())
+    assert part.get_filename() == "photo.png" and part.get_payload(decode=True) == PNG_1PX
+    assert part.get_content_type() == "image/png"
+    for bad in ("nope", S.op_upload_link()["upload_id"]):  # unknown / never uploaded
+        with pytest.raises(ValueError, match="upload_id"):
+            call("create_draft", account="test", to=["b@example.com"], body="x",
+                 attachments=[{"filename": "a.pdf", "upload_id": bad}])

@@ -10,7 +10,7 @@ Capabilities:
                                                         no mail is deleted; delete_label removes a label
                                                         (never a folder)
   - move_to_trash (ENABLE_TRASH=1)                   -> IMAP MOVE to Trash, never expunges
-  - get_attachment_link (ENABLE_ATTACHMENT_LINKS=1)  -> single-use 10-minute link to an attachment
+  - get_attachment_link, get_upload_link (ENABLE_ATTACHMENT_LINKS=1) -> single-use 10-minute file links
   - send_draft (ENABLE_SEND=1)                       -> sends an existing draft via Bridge SMTP,
                                                         only with a confirm token from a preview call
 All write tools are off by default: the server is read-only + drafts unless enabled.
@@ -104,6 +104,9 @@ _USED_TOKENS: set[str] = set()  # single use even if moving the sent draft fails
 LINK_TTL = 600  # seconds an attachment download link stays valid
 MAX_LINKS = 100
 _LINKS: dict[str, tuple[float, str, str, int, int]] = {}  # token -> (expiry, account, folder, uid, index)
+UPLOAD_KEEP = 1800  # seconds an uploaded file stays available to attach
+MAX_UPLOADS_BYTES = 100 * 2**20  # all pending uploads together (they live in memory)
+_UPLOADS: dict[str, dict[str, Any]] = {}  # token -> {"exp", "data" (None until uploaded), "ctype"}
 
 MAX_RESULTS = 50
 MAX_BODY_CHARS = 60_000
@@ -478,6 +481,35 @@ def op_attachment_link(account: str, folder: str, uid: int, index: int) -> dict[
             "size_bytes": len(_file_bytes(part, ctype)), "expires_in_seconds": LINK_TTL, "single_use": True}
 
 
+def _prune_uploads() -> None:
+    now = time.time()
+    for t in [t for t, u in _UPLOADS.items() if u["exp"] < now]:
+        del _UPLOADS[t]
+
+
+def op_upload_link() -> dict[str, Any]:
+    _prune_uploads()
+    if len(_UPLOADS) >= MAX_LINKS:
+        raise ValueError("Too many pending uploads: try again in a few minutes")
+    token = secrets.token_urlsafe(32)
+    _UPLOADS[token] = {"exp": time.time() + LINK_TTL, "data": None, "ctype": None}
+    url = f"https://{PUBLIC_HOSTNAME}/files/{token}"
+    return {"url": url, "upload_id": token, "expires_in_seconds": LINK_TTL, "max_bytes": MAX_DRAFT_ATTACHMENTS_BYTES,
+            "how": f"curl -sS -T <file> '{url}'  (then attach it: create_draft attachments=[{{filename, upload_id}}])"}
+
+
+def store_upload(token: str, data: bytes, ctype: str | None) -> bool:
+    """Fill an upload link (once, before it expires). False if unknown, used, expired or over the memory cap."""
+    _prune_uploads()
+    entry = _UPLOADS.get(token)
+    if not entry or entry["data"] is not None:
+        return False
+    if sum(len(u["data"] or b"") for u in _UPLOADS.values()) + len(data) > MAX_UPLOADS_BYTES:
+        return False
+    entry.update(data=data, ctype=ctype, exp=time.time() + UPLOAD_KEEP)
+    return True
+
+
 def download_link(token: str) -> tuple[bytes, str, str] | None:
     """Consume a link: (bytes, content type, filename), or None if unknown, used or expired."""
     entry = _LINKS.pop(token, None)
@@ -612,6 +644,8 @@ class NewAttachment(BaseModel):
     filename: str = Field(description="File name, e.g. 'notes.txt'")
     text: str | None = Field(None, description="Content as text (UTF-8). Use this or content_base64.")
     content_base64: str | None = Field(None, description="Binary content, base64-encoded. Use this or text.")
+    upload_id: str | None = Field(None, description="A file uploaded through get_upload_link. Use one of text, "
+                                  "content_base64 or upload_id; prefer upload_id for anything but short text.")
     content_type: str | None = Field(None, description="MIME type; guessed from the file name by default")
 
 
@@ -628,12 +662,22 @@ def _load_attachments(
     out = []
     for a in new or []:
         name = _check_safe(a.filename.strip(), "filename")
-        if not name or "/" in name or (a.text is None) == (a.content_base64 is None):
-            raise ValueError(f"Attachment {a.filename!r}: needs a name without '/' and exactly one of text or content_base64")
-        try:
-            data = a.text.encode() if a.text is not None else base64.b64decode(a.content_base64, validate=True)
-        except binascii.Error as exc:
-            raise ValueError(f"Attachment {name!r}: invalid base64") from exc
+        sources = [x for x in (a.text, a.content_base64, a.upload_id) if x is not None]
+        if not name or "/" in name or len(sources) != 1:
+            raise ValueError(
+                f"Attachment {a.filename!r}: needs a name without '/' and exactly one of text, content_base64 or upload_id")
+        if a.upload_id is not None:
+            _prune_uploads()
+            up = _UPLOADS.get(a.upload_id)
+            if not up or up["data"] is None:
+                raise ValueError(f"Attachment {name!r}: no file uploaded with that upload_id (or it expired)")
+            data = up["data"]
+            a = a.model_copy(update={"content_type": a.content_type or up["ctype"]})
+        else:
+            try:
+                data = a.text.encode() if a.text is not None else base64.b64decode(a.content_base64, validate=True)
+            except binascii.Error as exc:
+                raise ValueError(f"Attachment {name!r}: invalid base64") from exc
         ctype = a.content_type or mimetypes.guess_type(name)[0] or ("text/plain" if a.text is not None else "application/octet-stream")
         out.append((name, ctype, data))
     for e in existing or []:
@@ -1205,6 +1249,14 @@ class AttachmentLink(Out):
     single_use: bool
 
 
+class UploadLink(Out):
+    url: str
+    upload_id: str
+    expires_in_seconds: int
+    max_bytes: int
+    how: str
+
+
 class AttachmentInfo(Out):
     index: int
     filename: str | None
@@ -1556,6 +1608,17 @@ if ENABLE_LINKS:
                           out=AttachmentLink)
 
 
+if ENABLE_LINKS:
+
+    @server.tool(annotations=RO.model_copy(update={"idempotentHint": False, "openWorldHint": True}))
+    async def get_upload_link() -> UploadLink:
+        """A one-time link to upload a file you have (e.g. one the user shared in the chat) so a draft can
+        attach it: `curl -sS -T <file> <url>`, then create_draft/update_draft with
+        attachments=[{"filename": ..., "upload_id": ...}]. Never pass files as base64: copying bytes corrupts them.
+        The link works once, within 10 minutes; the file stays available to attach for 30 minutes."""
+        return UploadLink(**op_upload_link())
+
+
 if ENABLE_SEND:
 
     @server.tool(annotations=DESTRUCTIVE.model_copy(update={"openWorldHint": True}))
@@ -1580,8 +1643,12 @@ class JWTAuthMiddleware:
             return await self.app(scope, receive, send)
         if scope.get("path") == "/healthz":
             return await self._respond(send, 200, b"ok")
-        if ENABLE_LINKS and scope.get("path", "").startswith("/files/") and scope.get("method") == "GET":
-            return await self._download(scope["path"].removeprefix("/files/"), send)
+        if ENABLE_LINKS and scope.get("path", "").startswith("/files/"):
+            token = scope["path"].removeprefix("/files/")
+            if scope.get("method") == "GET":
+                return await self._download(token, send)
+            if scope.get("method") in ("PUT", "POST"):
+                return await self._upload(token, scope, receive, send)
         if DISABLE_AUTH:
             return await self.app(scope, receive, send)
 
@@ -1637,6 +1704,28 @@ class JWTAuthMiddleware:
             (b"content-security-policy", b"sandbox"),
         ]})
         await send({"type": "http.response.body", "body": data})
+
+    async def _upload(self, token: str, scope, receive, send):
+        """Same model as downloads: the single-use token, minted behind the JWT check, is the credential."""
+        if token not in _UPLOADS or _UPLOADS[token]["data"] is not None:
+            return await self._respond(send, 404, b"not found")
+        body, more = b"", True
+        while more:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+            if len(body) > MAX_DRAFT_ATTACHMENTS_BYTES:
+                return await self._respond(send, 413, b"too large")
+        headers = {k.decode().lower(): v.decode(errors="replace") for k, v in scope.get("headers", [])}
+        ctype = headers.get("content-type", "").split(";")[0].strip() or None
+        if ctype in ("application/x-www-form-urlencoded", "multipart/form-data"):
+            ctype = None  # curl --data-binary's default, not the file's type
+        if not body or not store_upload(token, body, ctype):
+            return await self._respond(send, 404 if body else 400, b"not found" if body else b"empty")
+        log.info("upload link used (%d bytes)", len(body))
+        await self._respond(send, 200, json.dumps({"upload_id": token, "size_bytes": len(body)}).encode())
 
     @staticmethod
     async def _respond(send, status: int, body: bytes):

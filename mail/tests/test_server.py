@@ -33,7 +33,7 @@ def test_write_tools_are_off_by_default():
 def test_each_flag_adds_its_tools():
     assert set(tools_with(ENABLE_TRASH="1")) - set(READ_AND_DRAFT) == {"move_to_trash"}
     assert set(tools_with(ENABLE_SEND="1")) - set(READ_AND_DRAFT) == {"send_draft"}
-    assert set(tools_with(ENABLE_ATTACHMENT_LINKS="1")) - set(READ_AND_DRAFT) == {"get_attachment_link"}
+    assert set(tools_with(ENABLE_ATTACHMENT_LINKS="1")) - set(READ_AND_DRAFT) == {"get_attachment_link", "get_upload_link"}
     assert set(tools_with(ENABLE_ORGANIZE="1")) - set(READ_AND_DRAFT) == {
         "label_email", "unlabel_email", "move_email", "mark_email", "create_label", "rename_label", "delete_label"}
 
@@ -44,7 +44,7 @@ def test_annotations_and_output_schemas():
     assert destructive == {"move_to_trash", "send_draft", "delete_label"}
     assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {
         "list_accounts", "list_folders", "search_emails", "read_email", "get_thread", "get_attachment",
-        "get_attachment_link"}
+        "get_attachment_link", "get_upload_link"}
     assert [n for n, t in tools.items() if not t.output_schema] == ["get_attachment"]  # may return an image
 
 
@@ -83,11 +83,15 @@ def app(monkeypatch):
         async def send(message):
             sent.append(message)
 
-        anyio.run(mw, {"type": "http", "path": path, "method": method, "headers": headers}, None, send)
+        async def receive():
+            return {"type": "http.request", "body": request.body, "more_body": False}
+
+        anyio.run(mw, {"type": "http", "path": path, "method": method, "headers": headers + request.extra}, receive, send)
         request.sent = sent
         return sent[0]["status"]
 
     request.reached = reached
+    request.body, request.extra = b"", []
     return request
 
 
@@ -122,4 +126,19 @@ def test_download_links_skip_login_but_need_a_valid_token(app, monkeypatch):
     assert app.sent[1]["body"] == b"%PDF-1.4 x"
     assert app("/files/tok", method="GET") == 404  # single use
     assert app("/files/other", method="GET") == 404
-    assert app("/files/tok", method="POST") == 403  # anything else still needs the JWT
+    assert app("/files/tok", method="DELETE") == 403  # other methods still need the JWT
+
+
+def test_upload_link_takes_one_file(app):
+    token = S.op_upload_link()["upload_id"]
+    app.body, app.extra = b"%PDF-1.4 y", [(b"content-type", b"application/pdf")]
+    assert app(f"/files/{token}", method="PUT") == 200 and app.reached == []
+    assert S._UPLOADS[token]["data"] == b"%PDF-1.4 y" and S._UPLOADS[token]["ctype"] == "application/pdf"
+    assert app(f"/files/{token}", method="PUT") == 404  # single use
+    assert app("/files/unknown", method="PUT") == 404
+    empty = S.op_upload_link()["upload_id"]
+    app.body = b""
+    assert app(f"/files/{empty}", method="POST") == 400
+    big = S.op_upload_link()["upload_id"]
+    app.body = b"x" * (S.MAX_DRAFT_ATTACHMENTS_BYTES + 1)
+    assert app(f"/files/{big}", method="PUT") == 413
