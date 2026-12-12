@@ -93,3 +93,19 @@ def test_plain_drafts_and_foreign_ids_carry_no_parent():
     assert S._reply_parent(S._draft_msgid("me@example.com", None)) is None
     for other in (None, "<x@example.com>", "<mcp-reply.!!!.00@example.com>", "<mcp-reply.mfrgg.00@example.com>"):
         assert S._reply_parent(other) is None  # last one decodes to "abc": not a Message-ID
+
+
+def test_reply_ids_fit_protons_limit():
+    gmail = "<CAKz" + "x" * 90 + "=Q@mail.gmail.com>"
+    msgid = S._draft_msgid("me@example.com", gmail)
+    assert len(msgid) <= S.MAX_MSGID and S._reply_parent(msgid) == gmail
+    old = "<mcp-reply.hrytcqdfpbqw24dmmuxg64thhy.00ff@example.com>"  # base32 drafts made before
+    assert S._reply_parent(old) == "<q1@example.org>"
+    huge = "<" + "y" * 200 + "@example.org>"
+    assert S._reply_parent(S._draft_msgid("me@example.com", huge)) is None  # plain id rather than a refused one
+
+
+def test_reply_to_a_huge_message_id_warns(store, call):
+    orig = store.add("INBOX", make_email("Q", msgid="<" + "z" * 200 + "@example.org>"))
+    out = call("create_draft", account="test", to=["alice@example.org"], body="A", reply_to_uid=orig)
+    assert "new conversation" in out["warning"]

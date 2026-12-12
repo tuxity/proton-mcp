@@ -676,25 +676,35 @@ _APPENDUID_RE = re.compile(rb"APPENDUID \d+ (\d+)")  # UIDPLUS: the new message'
 # Bridge stores IMAP drafts without In-Reply-To/References, so a reply draft would lose its thread
 # (open upstream: ProtonMail/proton-bridge#526). It does keep the Message-ID: carry the parent's id
 # there, and send_draft restores the headers, so Bridge's SMTP links the reply to its conversation.
-_REPLY_ID_RE = re.compile(r"<mcp-reply\.([a-z2-7]+)\.[0-9a-f]+@")
+# Proton refuses a Message-ID (its ExternalID) over 191 characters, so the parent goes in compactly:
+# base64url without its <>. Older drafts used base32 ("mcp-reply."): still read.
+_REPLY_ID_RE = re.compile(r"<mcp-re\.([A-Za-z0-9_-]+)\.[0-9a-f]+@")
+_OLD_REPLY_ID_RE = re.compile(r"<mcp-reply\.([a-z2-7]+)\.[0-9a-f]+@")
+MAX_MSGID = 191
 
 
 def _draft_msgid(sender: str, parent_id: str | None) -> str:
+    """The draft's Message-ID: carries the parent's when it fits Proton's limit, else a plain one."""
     domain = sender.split("@", 1)[1]
-    if not parent_id:
-        return make_msgid(domain=domain)
-    code = base64.b32encode(parent_id.encode()).decode().rstrip("=").lower()
-    return f"<mcp-reply.{code}.{secrets.token_hex(8)}@{domain}>"
+    if parent_id:
+        code = base64.urlsafe_b64encode(parent_id.strip("<>").encode()).decode().rstrip("=")
+        msgid = f"<mcp-re.{code}.{secrets.token_hex(6)}@{domain}>"
+        if len(msgid) <= MAX_MSGID:
+            return msgid
+    return make_msgid(domain=domain)
 
 
 def _reply_parent(msgid: str | None) -> str | None:
     """The parent Message-ID carried by a reply draft's own Message-ID, if any."""
-    m = _REPLY_ID_RE.match(msgid or "")
-    if not m:
-        return None
-    code = m.group(1).upper()
     with contextlib.suppress(ValueError, binascii.Error, UnicodeDecodeError):
-        parent = base64.b32decode(code + "=" * (-len(code) % 8)).decode()
+        if m := _REPLY_ID_RE.match(msgid or ""):
+            code = m.group(1)
+            parent = "<" + base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode() + ">"
+        elif m := _OLD_REPLY_ID_RE.match(msgid or ""):
+            code = m.group(1).upper()
+            parent = base64.b32decode(code + "=" * (-len(code) % 8)).decode()
+        else:
+            return None
         return parent if _MSGID_RE.fullmatch(parent) else None
     return None
 
@@ -774,6 +784,10 @@ def op_create_draft(
         sender = from_address or acct.from_addr
         msg["From"] = email.utils.formataddr((acct.from_name, sender)) if acct.from_name else sender
         msg["Message-ID"] = _draft_msgid(sender, msg["In-Reply-To"])
+        if msg["In-Reply-To"] and not _reply_parent(msg["Message-ID"]):
+            warning = (warning + " " if warning else "") + (
+                "The original's Message-ID is too long to keep the reply in its thread: "
+                "once sent, it will start a new conversation.")
         msg["Subject"] = subject or "(no subject)"
         msg.set_content(body)
         files += _load_attachments(conn, attachments, attach_from)
