@@ -19,7 +19,8 @@ READ_AND_DRAFT = ["create_draft", "get_attachment", "get_thread", "list_accounts
 
 
 def tools_with(**flags):
-    env = {**os.environ, "ENABLE_ORGANIZE": "0", "ENABLE_TRASH": "0", "ENABLE_SEND": "0", **flags}
+    env = {**os.environ, "ENABLE_ORGANIZE": "0", "ENABLE_TRASH": "0", "ENABLE_SEND": "0",
+           "ENABLE_ATTACHMENT_LINKS": "0", **flags}
     code = "import server, anyio; print(sorted(t.name for t in anyio.run(server.server.list_tools)))"
     out = subprocess.run([sys.executable, "-c", code], cwd=MAIL, env=env, capture_output=True, text=True, check=True)
     return eval(out.stdout.strip().splitlines()[-1])  # noqa: S307 - our own subprocess output
@@ -32,6 +33,7 @@ def test_write_tools_are_off_by_default():
 def test_each_flag_adds_its_tools():
     assert set(tools_with(ENABLE_TRASH="1")) - set(READ_AND_DRAFT) == {"move_to_trash"}
     assert set(tools_with(ENABLE_SEND="1")) - set(READ_AND_DRAFT) == {"send_draft"}
+    assert set(tools_with(ENABLE_ATTACHMENT_LINKS="1")) - set(READ_AND_DRAFT) == {"get_attachment_link"}
     assert set(tools_with(ENABLE_ORGANIZE="1")) - set(READ_AND_DRAFT) == {
         "label_email", "unlabel_email", "move_email", "mark_email", "create_label", "rename_label", "delete_label"}
 
@@ -41,7 +43,8 @@ def test_annotations_and_output_schemas():
     destructive = {n for n, t in tools.items() if t.annotations.destructive_hint}
     assert destructive == {"move_to_trash", "send_draft", "delete_label"}
     assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {
-        "list_accounts", "list_folders", "search_emails", "read_email", "get_thread", "get_attachment"}
+        "list_accounts", "list_folders", "search_emails", "read_email", "get_thread", "get_attachment",
+        "get_attachment_link"}
     assert [n for n, t in tools.items() if not t.output_schema] == ["get_attachment"]  # may return an image
 
 
@@ -73,14 +76,15 @@ def app(monkeypatch):
     mw = S.JWTAuthMiddleware(inner)
     mw.jwks = SimpleNamespace(get_signing_key_from_jwt=lambda t: SimpleNamespace(key=KEY.public_key()))
 
-    def request(path="/mcp", jwt_value=None):
+    def request(path="/mcp", jwt_value=None, method="POST"):
         headers = [(b"x-auth-jwt", jwt_value.encode())] if jwt_value else []
         sent = []
 
         async def send(message):
             sent.append(message)
 
-        anyio.run(mw, {"type": "http", "path": path, "headers": headers}, None, send)
+        anyio.run(mw, {"type": "http", "path": path, "method": method, "headers": headers}, None, send)
+        request.sent = sent
         return sent[0]["status"]
 
     request.reached = reached
@@ -106,3 +110,16 @@ def test_valid_token_passes(app):
 def test_bad_tokens_are_refused(app, bad):
     value = token(**bad) if isinstance(bad, dict) else bad
     assert app(jwt_value=value) == 403 and app.reached == []
+
+
+def test_download_links_skip_login_but_need_a_valid_token(app, monkeypatch):
+    monkeypatch.setitem(S._LINKS, "tok", (time.time() + 60, "test", "INBOX", 1, 0))
+    monkeypatch.setattr(S, "_attachment", lambda *a: (None, "application/pdf", "a b.pdf"))
+    monkeypatch.setattr(S, "_file_bytes", lambda part, ctype: b"%PDF-1.4 x")
+    assert app("/files/tok", method="GET") == 200 and app.reached == []
+    headers = dict(app.sent[0]["headers"])
+    assert headers[b"content-disposition"] == b"attachment; filename*=UTF-8''a%20b.pdf"
+    assert app.sent[1]["body"] == b"%PDF-1.4 x"
+    assert app("/files/tok", method="GET") == 404  # single use
+    assert app("/files/other", method="GET") == 404
+    assert app("/files/tok", method="POST") == 403  # anything else still needs the JWT

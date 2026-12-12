@@ -46,6 +46,7 @@ services:
       ENABLE_ORGANIZE: ${ENABLE_ORGANIZE:-0}
       ENABLE_TRASH: ${ENABLE_TRASH:-0}
       ENABLE_SEND: ${ENABLE_SEND:-0}
+      ENABLE_ATTACHMENT_LINKS: ${ENABLE_ATTACHMENT_LINKS:-0}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     secrets: [accounts]
     volumes:

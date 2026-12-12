@@ -13,6 +13,7 @@ available too, but **off by default**.
     `delete_label` removes a label (mail keeps everything else; folders can't be deleted) and is
     annotated as destructive, so clients ask first.
   - `ENABLE_TRASH=1`: `move_to_trash`. `ENABLE_SEND=1`: `send_draft`.
+  - `ENABLE_ATTACHMENT_LINKS=1`: `get_attachment_link` (see Attachments).
 - **Editing drafts:** `update_draft` changes recipients, subject, body, sender or attachments. IMAP
   can't edit in place, so it saves a new version and moves the old one to Trash (recoverable).
 - **Search:** sender, recipient, subject, text, dates, unread, starred and minimum size
@@ -25,8 +26,12 @@ available too, but **off by default**.
   reply draft carries its parent in its own Message-ID and `send_draft` restores the headers: sent
   with `send_draft`, the reply joins its conversation. Sent from Proton's apps, it doesn't.
 - **Attachments:** `read_email` lists them; `get_attachment` returns text, HTML, CSV/JSON, PDF
-  (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB);
-  with `raw=true`, the original file in base64 (up to 2 MB), to save or upload it elsewhere.
+  (extracted text) and attached emails as text, and PNG/JPEG/GIF/WebP as images (up to 15 MB).
+  To move the original file elsewhere (e.g. a remote client downloads it, then uploads it to a
+  Drive connector), `get_attachment_link` returns `https://PUBLIC_HOSTNAME/files/<token>`: a random
+  token, valid once within 10 minutes, minted only behind the JWT check. The download itself skips
+  the JWT (the token is the credential), so your proxy must let `GET /files/*` through without
+  login; everything else still requires it. Copying bytes through the model as base64 corrupts them.
   `create_draft` attaches new files (text or base64) and attachments copied from other emails
   (`attach_from`), up to 25 MB.
 - **Unread counts:** `list_folders(with_counts=true)` returns each folder's total and unread messages.

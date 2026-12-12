@@ -92,15 +92,20 @@ def test_thread(store, call):
     assert out["folder"] == "All Mail"
 
 
-def test_raw_attachment_is_the_original_file(with_attachments, call):
-    import base64
 
-    def raw(i):  # untyped tool (it can return images): the dict comes back as JSON text
-        return json.loads(call("get_attachment", account="test", uid=with_attachments, index=i, raw=True)[0].text)
+def test_attachment_link_is_single_use(with_attachments, call):
+    out = call("get_attachment_link", account="test", uid=with_attachments, index=1)
+    assert out["url"].startswith("https://mcp.example.com/files/") and out["filename"] == "f.pdf"
+    token = out["url"].rsplit("/", 1)[1]
+    assert S.download_link(token) == (make_pdf("Invoice 1234"), "application/pdf", "f.pdf")
+    assert S.download_link(token) is None  # used
+    eml = call("get_attachment_link", account="test", uid=with_attachments, index=4)["url"].rsplit("/", 1)[1]
+    assert b"Subject: Inner" in S.download_link(eml)[0]
 
-    out = raw(1)
-    assert out["filename"] == "f.pdf" and base64.b64decode(out["content_base64"]) == make_pdf("Invoice 1234")
-    png = raw(2)
-    assert base64.b64decode(png["content_base64"]) == PNG_1PX
-    eml = raw(4)
-    assert b"Subject: Inner" in base64.b64decode(eml["content_base64"])
+
+def test_attachment_link_expires(with_attachments, call, monkeypatch):
+    token = call("get_attachment_link", account="test", uid=with_attachments, index=0)["url"].rsplit("/", 1)[1]
+    monkeypatch.setattr(S.time, "time", lambda: 10**10)
+    assert S.download_link(token) is None and S.download_link("made-up") is None
+    with pytest.raises(ValueError):
+        call("get_attachment_link", account="test", uid=with_attachments, index=9)

@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-os.environ.update(ENABLE_ORGANIZE="1", ENABLE_TRASH="1", ENABLE_SEND="1", LOG_LEVEL="WARNING")
+os.environ.update(ENABLE_ORGANIZE="1", ENABLE_TRASH="1", ENABLE_SEND="1", ENABLE_ATTACHMENT_LINKS="1",
+                  PUBLIC_HOSTNAME="mcp.example.com", LOG_LEVEL="WARNING")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import server as S  # noqa: E402
@@ -261,6 +262,7 @@ def store(monkeypatch):
     monkeypatch.setattr(S, "_check_pin", lambda sock: None)
     S._ADDR_CACHE.clear()
     S._USED_TOKENS.clear()
+    S._LINKS.clear()
     FakeSMTP.sent = []
     return st
 
