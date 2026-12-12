@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email draft</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --btn: #6D4AFF; --btn-h: #5B3BE6;
+  --accent: light-dark(#6D4AFF, #8A6EFF);
+  --accent-bg: light-dark(#F1EDFF, #2C2545);
+  --card: light-dark(#FFFFFF, #1D1C24);
+  --panel: light-dark(#F5F4F8, #26252E);
+  --chip: light-dark(#FFFFFF, #302E39);
+  --line: light-dark(#E3E1EA, #3A3844);
+  --text: light-dark(#1B1A20, #ECEBF2);
+  --muted: light-dark(#5F5D6B, #A9A7B5);
+  --ok: light-dark(#1B7F4B, #5BD394);   --ok-bg: light-dark(#E8F6EE, #18301F);
+  --err: light-dark(#B42334, #FF8A94);  --err-bg: light-dark(#FDECEE, #3A1D22);
+  --r: 14px;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0; background: transparent; color: var(--text); }
+button, input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { flex: none; }
+
+.card { max-width: 720px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px 16px; }
+.hdr { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.hdr .ico { width: 32px; height: 32px; border-radius: 10px; background: var(--accent-bg); color: var(--accent); display: grid; place-items: center; }
+.hdr .ttl { flex: 1; min-width: 0; line-height: 1.25; }
+.hdr .ttl b { font-size: 15px; }
+.hdr .sub { font-size: 12px; color: var(--muted); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; }
+.icon-btn { width: 40px; height: 40px; border: 0; background: transparent; border-radius: 10px; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.icon-btn:hover { background: var(--panel); color: var(--text); }
+
+.panel { background: var(--panel); border-radius: var(--r); padding: 14px 16px; }
+.panel:empty { display: none; }
+.row { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; }
+.row > .k { width: 44px; flex: none; font-size: 13px; color: var(--muted); }
+.row > .v { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow-wrap: anywhere; }
+.from { appearance: none; border: 1px solid var(--line); background: var(--chip); border-radius: 8px; padding: 2px 28px 2px 10px; min-height: 32px; font-size: 14px; cursor: pointer; max-width: 100%;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-size: 5px 5px; background-position: right 14px center, right 9px center; background-repeat: no-repeat; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 14px; max-width: 100%; overflow-wrap: anywhere; }
+.chip.bad { border-color: var(--err); color: var(--err); }
+.chip button, .att button { border: 0; background: none; cursor: pointer; color: var(--muted); width: 24px; height: 24px; margin: -2px -6px -2px 0; border-radius: 50%; font-size: 16px; line-height: 1; flex: none; }
+.chip button:hover, .att button:hover { background: var(--panel); color: var(--text); }
+.link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 500; }
+.link:hover { text-decoration: underline; }
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--accent); background: var(--accent-bg); border-radius: 999px; padding: 2px 8px; margin-bottom: 6px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0 12px; }
+.subject { font-weight: 600; font-size: 16px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.body.clamp { max-height: calc(1.5em * 12); overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.atts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.att { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--chip); border-radius: 10px; padding: 6px 10px; font-size: 13px; max-width: 100%; }
+.att span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att small { color: var(--muted); }
+
+/* edit */
+label.k { padding-top: 6px; }
+.field { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--chip); border-radius: 10px; padding: 4px 6px; min-height: 40px; }
+.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.field input { flex: 1; min-width: 80px; border: 0; background: none; outline: none; padding: 4px; }
+.field .chip { background: var(--panel); }
+.row.edit { align-items: flex-start; padding: 4px 0; }
+input.subj, textarea { width: 100%; border: 1px solid var(--line); background: var(--chip); border-radius: 10px; padding: 8px 10px; }
+input.subj { font-weight: 600; min-height: 40px; }
+textarea { resize: none; overflow: hidden; min-height: 8em; line-height: 1.5; margin-top: 8px; display: block; }
+input.subj:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* loading */
+.sk { height: 12px; border-radius: 6px; background: var(--line); margin: 8px 0; }
+.sk.s { width: 40%; } .sk.m { width: 65%; }
+@media (prefers-reduced-motion: no-preference) {
+  .sk { animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: .45; } }
+  .btn, .chip button, .att button, .icon-btn { transition: background .12s; }
+}
+
+/* status strips */
+.strip { margin-top: 12px; border-radius: 12px; padding: 12px 14px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; overflow-wrap: anywhere; }
+.strip:empty { display: none; }
+.strip.confirm { background: var(--accent-bg); }
+.strip.sent { background: var(--ok-bg); color: var(--ok); font-weight: 600; align-items: center; }
+.strip.error { background: var(--err-bg); color: var(--err); }
+.strip ul { margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+.strip ul b { color: var(--text); font-weight: 500; display: inline-block; width: 36px; }
+
+/* actions */
+.actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.actions:empty { display: none; }
+.btn { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 14px; cursor: pointer; }
+.btn:hover { background: var(--panel); }
+.btn.primary { background: var(--btn); border-color: var(--btn); color: #fff; }
+.btn.primary:hover { background: var(--btn-h); border-color: var(--btn-h); }
+.btn[disabled] { opacity: .6; cursor: progress; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 480px) {
+  .card { padding: 12px; }
+  .panel { padding: 12px; }
+  .actions .btn { flex: 1; min-height: 44px; }
+  .icon-btn, .chip button, .att button { min-width: 44px; min-height: 44px; }
+}
+</style>
+</head>
+<body>
+<article class="card" id="card" aria-labelledby="card-title" aria-busy="true">
+  <header class="hdr">
+    <div class="ico" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+    </div>
+    <div class="ttl">
+      <b id="card-title">Email</b><span id="dirty" class="dot" hidden title="Unsaved changes"></span><span id="dirty-sr" class="sr"></span>
+      <div class="sub">Draft · Proton Mail</div>
+    </div>
+    <button class="icon-btn" id="copy" data-act="copy" aria-label="Copy email text" title="Copy" hidden>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>
+    </button>
+  </header>
+  <div class="panel" id="panel"></div>
+  <div class="strip" id="strip" role="status" aria-live="polite"></div>
+  <div class="actions" id="actions"></div>
+</article>
+
+<script>
+'use strict';
+// ---- MCP Apps bridge (JSON-RPC 2.0 over postMessage) ----
+let nextId = 1;
+const pending = new Map();
+const post = m => window.parent.postMessage(m, '*');
+const notify = (method, params) => post(params ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', method });
+function request(method, params, ms = 120000) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    const t = setTimeout(() => { pending.delete(id); reject(new Error('The host did not answer in time.')); }, ms);
+    pending.set(id, { resolve: r => { clearTimeout(t); resolve(r); }, reject: e => { clearTimeout(t); reject(e); } });
+    post({ jsonrpc: '2.0', id, method, params });
+  });
+}
+const resultText = r => (r && Array.isArray(r.content) && r.content.find(c => c && c.type === 'text') || {}).text || 'Something went wrong.';
+async function callTool(name, args) {
+  const r = await request('tools/call', { name, arguments: args });
+  if (!r || r.isError) throw new Error(resultText(r));
+  return r.structuredContent || {};
+}
+const tellModel = text => request('ui/update-model-context', { content: [{ type: 'text', text }] }).catch(() => {});
+const applyCtx = c => { if (c && (c.theme === 'light' || c.theme === 'dark')) document.documentElement.dataset.theme = c.theme; };
+
+window.addEventListener('message', e => {
+  if (e.source !== window.parent) return;
+  const m = e.data;
+  if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0') return;
+  if (m.method === undefined) { // response to one of our requests
+    const p = pending.get(m.id); if (!p) return;
+    pending.delete(m.id);
+    return m.error ? p.reject(new Error(m.error.message || 'Request failed')) : p.resolve(m.result);
+  }
+  const p = m.params || {};
+  switch (m.method) {
+    case 'ui/notifications/tool-input': toolArgs = p.arguments || {}; return;
+    case 'ui/notifications/tool-result': return onToolResult(p);
+    case 'ui/notifications/host-context-changed': return applyCtx(p);
+    case 'ping': case 'ui/resource-teardown': return post({ jsonrpc: '2.0', id: m.id, result: {} });
+    default: if (m.id !== undefined) post({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+  }
+});
+
+let lastH = 0;
+new ResizeObserver(() => {
+  const r = document.documentElement.getBoundingClientRect(), h = Math.ceil(r.height);
+  if (h > 0 && h !== lastH) { lastH = h; notify('ui/notifications/size-changed', { width: Math.ceil(r.width), height: h }); }
+}).observe(document.documentElement);
+
+request('ui/initialize', {
+  appInfo: { name: 'proton-mcp-draft-card', version: '1.0.0' },
+  appCapabilities: { availableDisplayModes: ['inline'] },
+  protocolVersion: '2026-01-26',
+}).then(r => { applyCtx(r && r.hostContext); notify('ui/notifications/initialized'); })
+  .catch(err => { failMsg = err.message; setState('fail'); });
+
+// ---- state ----
+let toolArgs = {}, account = null, uid = null;
+let D = null;          // draft as the server last returned it
+let W = null;          // working copy while editing
+let P = null;          // send_draft preview (server values)
+let state = 'loading', expanded = false, showCc = false, sentAt = '', failMsg = '', note = '';
+const card = document.getElementById('card'), panel = document.getElementById('panel'),
+      strip = document.getElementById('strip'), actions = document.getElementById('actions');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isEmail = s => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(s);
+const arr = v => Array.isArray(v) ? v.map(String) : [];
+const fmtSize = b => !(b >= 0) ? '' : b < 1024 ? b + ' B' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+const icon = {
+  reply: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>',
+  file: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>',
+};
+
+function normalize(sc) {
+  const from = String(sc.from || '');
+  const send = arr(sc.send_addresses);
+  if (from && !send.includes(from)) send.unshift(from);
+  return {
+    from, send, to: arr(sc.to), cc: arr(sc.cc), bcc: arr(sc.bcc),
+    subject: String(sc.subject || ''), body: String(sc.body || '').replace(/\r\n?/g, '\n'),
+    // get_draft gives objects; a sent result gives plain names
+    attachments: (Array.isArray(sc.attachments) ? sc.attachments : []).map(a =>
+      a && typeof a === 'object' ? { index: a.index, filename: String(a.filename || 'attachment'), size: fmtSize(a.size_bytes) } : { filename: String(a), size: '' }),
+    reply: sc.reply === true,
+  };
+}
+
+// ---- host events ----
+function onToolResult(r) {
+  const sc = r.structuredContent || {};
+  account = toolArgs.account != null ? toolArgs.account : sc.account;
+  uid = sc.uid != null ? sc.uid : toolArgs.uid;
+  if (r.isError) { failMsg = resultText(r); return setState('fail'); }
+  if (sc.status === 'sent') { D = normalize(sc); sentAt = now(); return setState('sent'); }
+  loadDraft(sc.status === 'preview_not_sent' && sc.confirm_token ? sc : null);
+}
+
+async function loadDraft(preview) {
+  if (account == null || uid == null) { failMsg = 'This result does not name a draft.'; return setState('fail'); }
+  setState('loading');
+  try {
+    D = normalize(await callTool('get_draft', { account, uid }));
+    if (preview) { P = preview; setState('confirm'); } else setState('view');
+  } catch (err) { failMsg = err.message; setState('fail'); }
+}
+
+const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// ---- rendering (every untrusted value goes through esc) ----
+const chips = list => list.map(a => `<span class="chip">${esc(a)}</span>`).join('');
+const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+function attHTML(d, editable) {
+  const list = d.attachments.filter(a => !(editable && W.rm.includes(a.index)));
+  return list.length ? `<div class="atts" aria-label="Attachments">${list.map(a =>
+    `<span class="att">${icon.file}<span>${esc(a.filename)}</span>${a.size ? `<small>${esc(a.size)}</small>` : ''}${editable && a.index != null
+      ? `<button type="button" data-act="rm-att" data-i="${esc(a.index)}" aria-label="Remove attachment ${esc(a.filename)}">×</button>` : ''}</span>`).join('')}</div>` : '';
+}
+
+function viewHTML() {
+  return `${row('From', esc(D.from))}
+    ${row('To', chips(D.to))}
+    ${D.cc.length ? row('Cc', chips(D.cc)) : ''}
+    ${D.bcc.length ? row('Bcc', chips(D.bcc)) : ''}
+    <hr>
+    ${D.reply ? `<span class="badge">${icon.reply}Reply in thread</span>` : ''}
+    <h2 class="subject">${esc(D.subject) || '<span style="color:var(--muted)">(no subject)</span>'}</h2>
+    <p class="body ${expanded ? '' : 'clamp'}" id="body">${esc(D.body)}</p>
+    <button class="link" id="more" data-act="more" hidden aria-controls="body" aria-expanded="${expanded}">${expanded ? 'Show less' : 'Show more'}</button>
+    ${attHTML(D, false)}`;
+}
+
+function chipField(field, label) {
+  return `<div class="row edit"><label class="k" for="in-${field}">${label}</label>
+    <div class="field">${W[field].map((a, i) => `<span class="chip ${isEmail(a) ? '' : 'bad'}">${esc(a)}${isEmail(a) ? '' : '<span class="sr"> (invalid address)</span>'}<button type="button" data-act="rm" data-field="${field}" data-i="${i}" aria-label="Remove ${esc(a)}">×</button></span>`).join('')}
+      <input id="in-${field}" data-chips="${field}" type="email" autocomplete="off" placeholder="${W[field].length ? '' : 'Add address'}"></div></div>`;
+}
+
+function editHTML() {
+  return `<div class="row"><label class="k" for="from">From</label><span class="v">
+      <select id="from" class="from" data-field="from">${W.send.map(o => `<option value="${esc(o)}" ${o === W.from ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></span></div>
+    ${chipField('to', 'To')}
+    ${showCc || W.cc.length ? chipField('cc', 'Cc') : `<div class="row"><span class="k"></span><span class="v"><button class="link" data-act="show-cc">Add Cc</button></span></div>`}
+    ${W.bcc.length ? row('Bcc', chips(W.bcc)) : ''}
+    <hr>
+    <label class="sr" for="subj">Subject</label>
+    <input id="subj" class="subj" data-field="subject" value="${esc(W.subject)}" placeholder="Subject">
+    <label class="sr" for="bodyta">Message</label>
+    <textarea id="bodyta" data-field="body">${esc(W.body)}</textarea>
+    ${attHTML(W, true)}`;
+}
+
+function confirmHTML() {
+  const all = [...arr(P.to), ...arr(P.cc), ...arr(P.bcc)], n = all.length - 1;
+  const q = `Send to ${esc(all[0] || '(no recipients)')}${n > 0 ? ` and ${n} other${n > 1 ? 's' : ''}` : ''}?`;
+  if (n < 1) return `<div><b>${q}</b></div>`;
+  return `<div><b>${q}</b><ul>${['to', 'cc', 'bcc'].filter(f => arr(P[f]).length).map(f =>
+    `<li><b>${f[0].toUpperCase() + f.slice(1)}</b>${arr(P[f]).map(esc).join(', ')}</li>`).join('')}</ul></div>`;
+}
+
+function changes() {
+  const c = {};
+  for (const f of ['to', 'cc']) if (W[f].join('\n') !== D[f].join('\n')) c[f] = W[f];
+  if (W.subject !== D.subject) c.subject = W.subject;
+  if (W.body !== D.body) c.body = W.body;
+  if (W.from !== D.from) c.from_address = W.from;
+  if (W.rm.length) c.remove_attachments = W.rm.slice();
+  return c;
+}
+function markDirty() {
+  const d = state === 'edit' && !!W && Object.keys(changes()).length > 0;
+  document.getElementById('dirty').hidden = !d;
+  document.getElementById('dirty-sr').textContent = d ? ' (unsaved changes)' : '';
+}
+
+function render(focusId) {
+  card.dataset.state = state;
+  card.setAttribute('aria-busy', state === 'loading');
+  document.getElementById('copy').hidden = !D || state === 'loading';
+  panel.innerHTML = state === 'loading'
+    ? '<span class="sr">Loading draft…</span><div class="sk s"></div><div class="sk m"></div><hr><div class="sk m"></div><div class="sk"></div><div class="sk"></div><div class="sk s"></div>'
+    : state === 'fail' ? '' : state === 'edit' ? editHTML() : viewHTML();
+  markDirty();
+
+  const err = msg => `${icon.warn}<div>${esc(msg)}</div>`;
+  strip.className = 'strip ' + ({ confirm: 'confirm', sent: 'sent', fail: 'error', senderr: 'error' }[state] || (note ? 'error' : ''));
+  strip.innerHTML = {
+    loading: '<span class="sr">Loading draft…</span>',
+    confirm: P ? confirmHTML() : '',
+    sent: `${icon.check}<span>Sent · ${esc(sentAt)}</span>`,
+    fail: err(failMsg),
+    senderr: `${icon.warn}<div><b>Couldn't send.</b> ${esc(note)}</div>`,
+  }[state] || (note ? err(note) : '');
+
+  actions.innerHTML = {
+    view: '<button class="btn" data-act="edit">Edit</button><button class="btn primary" data-act="send">Send…</button>',
+    edit: '<button class="btn" data-act="cancel-edit">Cancel</button><button class="btn primary" data-act="save">Save draft</button>',
+    confirm: '<button class="btn" data-act="cancel-send">Cancel</button><button class="btn primary" data-act="send-now">Send now</button>',
+    senderr: '<button class="btn" data-act="edit">Edit</button><button class="btn primary" data-act="send">Try again…</button>',
+    fail: account != null && uid != null ? '<button class="btn primary" data-act="retry">Retry</button>' : '',
+  }[state] || '';
+
+  if (state === 'edit') grow(document.getElementById('bodyta'));
+  const b = document.getElementById('body'), m = document.getElementById('more');
+  if (b && m) m.hidden = !expanded && b.scrollHeight <= b.clientHeight + 2;
+  if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
+}
+
+function setState(s, focusId, msg) {
+  if (s === 'edit' && state !== 'edit') W = { ...structuredClone(D), rm: [] };
+  if (s !== 'edit') { W = null; showCc = false; }
+  note = msg || '';
+  state = s; render(focusId);
+}
+const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+const busy = (btn, label) => { actions.querySelectorAll('button').forEach(x => { x.disabled = true; }); btn.textContent = label; };
+const announce = msg => { strip.className = 'strip'; strip.textContent = ''; requestAnimationFrame(() => {
+  strip.innerHTML = `<span>${esc(msg)}</span>`; setTimeout(() => { if (strip.textContent === msg) render(); }, 1800); }); };
+
+function pushChip(input) {
+  const f = input.dataset.chips;
+  const vals = input.value.split(/[,;\s]+/).map(v => v.trim()).filter(Boolean);
+  if (!vals.length) return false;
+  W[f].push(...vals); input.value = '';
+  return true;
+}
+
+// ---- actions ----
+async function save(btn) {
+  panel.querySelectorAll('[data-chips]').forEach(pushChip); // text typed but not yet turned into a chip
+  if ([...W.to, ...W.cc].some(a => !isEmail(a))) { note = 'Fix or remove the addresses in red before saving.'; return render(); }
+  const c = changes();
+  if (!Object.keys(c).length) return setState('view');
+  busy(btn, 'Saving…');
+  try {
+    const sc = await callTool('update_draft', { account, uid, ...c });
+    if (sc.uid != null) uid = sc.uid;
+  } catch (err) { note = err.message; return render(); } // stay in edit, keep the user's text
+  W = null; // the save landed; a failing reload must not resurrect the old edit
+  tellModel(`The user edited the draft in the card; its new UID is ${uid}.`);
+  await loadDraft(null);
+}
+
+async function preview(btn) {
+  busy(btn, 'Preparing…');
+  try {
+    const sc = await callTool('send_draft', { account, uid });
+    if (sc.status !== 'preview_not_sent' || !sc.confirm_token) throw new Error('The server did not return a send preview.');
+    P = sc; setState('confirm');
+  } catch (err) { setState('senderr', null, err.message); }
+}
+
+async function sendNow(btn) {
+  busy(btn, 'Sending…');
+  try {
+    await callTool('send_draft', { account, uid, confirm_token: P.confirm_token });
+    D = { ...D, ...normalize({ ...P, body: D.body, reply: D.reply }) };
+    P = null; sentAt = now(); setState('sent');
+    tellModel(`The user sent the draft (UID ${uid}) from the card.`);
+  } catch (err) { P = null; setState('senderr', null, err.message); }
+}
+
+card.addEventListener('click', async e => {
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  switch (a.dataset.act) {
+    case 'edit': return setState('edit', 'in-to');
+    case 'cancel-edit': return setState('view'); // no confirm(): modals are blocked in sandboxed iframes
+    case 'save': return save(a);
+    case 'send': return preview(a);
+    case 'cancel-send': P = null; return setState('view');
+    case 'send-now': return sendNow(a);
+    case 'retry': return loadDraft(null);
+    case 'more': expanded = !expanded; return render('more');
+    case 'show-cc': showCc = true; return render('in-cc');
+    case 'rm': W[a.dataset.field].splice(+a.dataset.i, 1); return render('in-' + a.dataset.field);
+    case 'rm-att': W.rm.push(+a.dataset.i); return render('bodyta');
+    case 'copy': {
+      if (!D) return;
+      const d = W || D, text = [`From: ${d.from}`, `To: ${d.to.join(', ')}`, d.cc.length ? `Cc: ${d.cc.join(', ')}` : null,
+        `Subject: ${d.subject}`, '', d.body].filter(x => x !== null).join('\n');
+      try { await navigator.clipboard.writeText(text); announce('Copied to clipboard'); }
+      catch { announce('Copy is blocked here; select the text instead'); }
+    }
+  }
+});
+card.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.field && W) { W[t.dataset.field] = t.value; if (t.tagName === 'TEXTAREA') grow(t); markDirty(); }
+});
+card.addEventListener('change', e => { if (e.target.id === 'from' && W) { W.from = e.target.value; markDirty(); } });
+card.addEventListener('keydown', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.chips || !W) return;
+  const f = t.dataset.chips;
+  if (e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && t.value.trim())) {
+    e.preventDefault();
+    if (pushChip(t)) render(t.id);
+  } else if (e.key === 'Backspace' && !t.value && W[f].length) { W[f].pop(); render(t.id); }
+});
+card.addEventListener('focusout', e => {
+  const t = e.target;
+  // Re-render only when focus moves inside the panel: a layout shift under a pressed Save/Cancel would
+  // swallow the click (save() commits leftover text itself).
+  const next = e.relatedTarget && panel.contains(e.relatedTarget) && e.relatedTarget.id;
+  if (W && next && t.dataset && t.dataset.chips && pushChip(t)) {
+    panel.innerHTML = editHTML(); grow(document.getElementById('bodyta')); markDirty();
+    if (next) { const el = document.getElementById(next); if (el) el.focus(); }
+  }
+});
+
+render();
+</script>
+</body>
+</html>

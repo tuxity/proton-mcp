@@ -427,6 +427,30 @@ def op_read(account: str, folder: str, uid: int, max_chars: int) -> dict[str, An
     }
 
 
+def op_get_draft(account: str, uid: int) -> dict[str, Any]:
+    """A draft as the draft card shows and edits it (an app-only tool: the model never sees it)."""
+    acct = get_account(account)
+    with imap_session(acct) as conn:
+        _select_readonly(conn, DRAFTS_FOLDER)
+        _, raw = _fetch_one(conn, uid, "(BODY.PEEK[])", DRAFTS_FOLDER)
+        known = _known_addresses(acct, conn)
+    msg = email.message_from_bytes(raw, policy=email.policy.default)
+
+    def addrs(field: str) -> list[str]:
+        return [email.utils.formataddr((n, a)) if n else a for n, a in getaddresses([str(v) for v in msg.get_all(field, [])]) if a]
+
+    sender = parseaddr(str(msg.get("From", "")))[1] or acct.from_addr
+    return {
+        "account": account, "uid": int(uid), "from": sender,
+        "send_addresses": sorted(set(known) | {sender}),
+        "to": addrs("To"), "cc": addrs("Cc"), "bcc": addrs("Bcc"),
+        "subject": str(msg.get("Subject", "")), "body": _body_text(msg),
+        "attachments": [{"index": i, "filename": p.get_filename() or f"attachment-{i}", "content_type": p.get_content_type(),
+                         "size_bytes": len(_file_bytes(p, p.get_content_type()))} for i, p in enumerate(msg.iter_attachments())],
+        "reply": bool(msg.get("In-Reply-To") or _reply_parent(msg.get("Message-ID"))),
+    }
+
+
 MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 MAX_PDF_PAGES = 200
 _IMAGE_FORMATS = {"image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp"}
@@ -1249,6 +1273,27 @@ class AttachmentLink(Out):
     single_use: bool
 
 
+class DraftAttachment(Out):
+    index: int
+    filename: str
+    content_type: str
+    size_bytes: int
+
+
+class DraftView(Out):
+    account: str
+    uid: int
+    from_: str = Field(alias="from")
+    send_addresses: list[str]
+    to: list[str]
+    cc: list[str]
+    bcc: list[str]
+    subject: str
+    body: str
+    attachments: list[DraftAttachment]
+    reply: bool
+
+
 class UploadLink(Out):
     url: str
     upload_id: str
@@ -1481,7 +1526,26 @@ async def get_attachment(account: str, uid: int, index: int, folder: str = "INBO
     return await _run("get_attachment", account, op_get_attachment, account, folder, uid, index, max_chars)
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+# Draft card (MCP Apps): clients that support it show the draft as an editable card with a Send button.
+CARD_URI = "ui://proton-mcp/draft-card.html"
+CARD = {"ui": {"resourceUri": CARD_URI}, "ui/resourceUri": CARD_URI}  # second key: older hosts
+CARD_FILE = Path(__file__).with_name("draft_card.html")
+
+
+@server.resource(CARD_URI, name="draft_card", title="Email draft", mime_type="text/html;profile=mcp-app",
+                 meta={"ui": {"prefersBorder": False}})
+def draft_card() -> str:
+    return CARD_FILE.read_text(encoding="utf-8")
+
+
+@server.tool(annotations=RO, meta={"ui": {"resourceUri": CARD_URI, "visibility": ["app"]}})
+async def get_draft(account: str, uid: int) -> DraftView:
+    """For the draft card only: the draft's fields, body and attachments."""
+    return await _run("get_draft", account, op_get_draft, account, uid, out=DraftView)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+             meta=CARD)
 async def create_draft(
     account: str,
     to: list[str],
@@ -1512,7 +1576,8 @@ async def create_draft(
     )
 
 
-@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
+@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+             meta=CARD)
 async def update_draft(
     account: str,
     uid: int,
@@ -1621,7 +1686,7 @@ if ENABLE_LINKS:
 
 if ENABLE_SEND:
 
-    @server.tool(annotations=DESTRUCTIVE.model_copy(update={"openWorldHint": True}))
+    @server.tool(annotations=DESTRUCTIVE.model_copy(update={"openWorldHint": True}), meta=CARD)
     async def send_draft(account: str, uid: int, confirm_token: str | None = None) -> SendResult:
         """Send an EXISTING draft from the Drafts folder (UID from search_emails with folder='Drafts').
         Two steps: 1) without confirm_token it returns a preview and a token, and sends nothing;

@@ -14,7 +14,9 @@ changes your mailbox is **off by default**. Proton Drive is planned.
 | `ENABLE_SEND=1` | `send_draft` (preview + confirm token, then sends) |
 | `ENABLE_ATTACHMENT_LINKS=1` | `get_attachment_link`, `get_upload_link` (single-use file links, see below) |
 
-Drafts support replies, forwards, attachments and any of your addresses. Batch tools take up to
+Drafts support replies, forwards, attachments and any of your addresses. In clients that support
+[MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) (e.g. claude.ai), a draft shows up as a
+card you can edit and send from, after a confirmation step. Batch tools take up to
 200 emails. Clients ask before each `send_draft`, `move_to_trash` and `delete_label`: never set
 them to "always allow".
 

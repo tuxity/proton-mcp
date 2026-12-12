@@ -9,7 +9,7 @@ FROM build AS test
 COPY requirements-dev.txt .
 RUN pip --python /venv/bin/python install --no-cache-dir -r requirements-dev.txt
 WORKDIR /app
-COPY server.py .
+COPY server.py draft_card.html ./
 COPY tests/ tests/
 RUN /venv/bin/python -m pytest -q -p no:cacheprovider tests
 
@@ -18,7 +18,7 @@ ENV PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH
 RUN addgroup -g 10001 app && adduser -u 10001 -G app -H -D -s /sbin/nologin app
 COPY --from=build /venv /venv
 WORKDIR /app
-COPY --chmod=0644 server.py .
+COPY --chmod=0644 server.py draft_card.html ./
 
 USER 10001:10001
 EXPOSE 8000

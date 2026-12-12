@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from conftest import S
 
 MAIL = Path(__file__).resolve().parent.parent
-READ_AND_DRAFT = ["create_draft", "get_attachment", "get_thread", "list_accounts", "list_folders",
+READ_AND_DRAFT = ["create_draft", "get_attachment", "get_draft", "get_thread", "list_accounts", "list_folders",
                   "read_email", "search_emails", "update_draft"]
 
 
@@ -44,7 +44,7 @@ def test_annotations_and_output_schemas():
     assert destructive == {"move_to_trash", "send_draft", "delete_label"}
     assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {
         "list_accounts", "list_folders", "search_emails", "read_email", "get_thread", "get_attachment",
-        "get_attachment_link", "get_upload_link"}
+        "get_attachment_link", "get_upload_link", "get_draft"}
     assert [n for n, t in tools.items() if not t.output_schema] == ["get_attachment"]  # may return an image
 
 
@@ -142,3 +142,15 @@ def test_upload_link_takes_one_file(app):
     big = S.op_upload_link()["upload_id"]
     app.body = b"x" * (S.MAX_DRAFT_ATTACHMENTS_BYTES + 1)
     assert app(f"/files/{big}", method="PUT") == 413
+
+
+def test_draft_card_is_wired():
+    tools = {t.name: t for t in anyio.run(S.server.list_tools)}
+    for name in ("create_draft", "update_draft", "send_draft"):
+        assert tools[name].meta["ui"]["resourceUri"] == S.CARD_URI
+    assert tools["get_draft"].meta["ui"]["visibility"] == ["app"]  # hidden from the model
+    res = {str(r.uri): r for r in anyio.run(S.server.list_resources)}
+    assert res[S.CARD_URI].mime_type == "text/html;profile=mcp-app"
+    html = list(anyio.run(S.server.read_resource, S.CARD_URI))[0].content
+    assert html.lstrip().lower().startswith("<!doctype html") and "ui/initialize" in html
+    assert "http://" not in html and "https://" not in html.replace("https://www.w3.org", "")  # nothing external

@@ -101,3 +101,14 @@ def test_attach_an_uploaded_file(store, call):
         with pytest.raises(ValueError, match="upload_id"):
             call("create_draft", account="test", to=["b@example.com"], body="x",
                  attachments=[{"filename": "a.pdf", "upload_id": bad}])
+
+
+def test_get_draft_for_the_card(store, call):
+    orig = store.add("INBOX", make_email("Question", msgid="<q9@example.org>"))
+    d = call("create_draft", account="test", to=["Bob <bob@example.com>"], cc=["c@example.com"], body="Line 1\nLine 2",
+             reply_to_uid=orig, attachments=[{"filename": "n.txt", "text": "note"}])
+    out = call("get_draft", account="test", uid=d["uid"])
+    assert out["to"] == ["Bob <bob@example.com>"] and out["cc"] == ["c@example.com"] and out["bcc"] == []
+    assert out["body"].strip() == "Line 1\nLine 2" and out["reply"] is True and out["from"] == ME
+    assert out["attachments"] == [{"index": 0, "filename": "n.txt", "content_type": "text/plain", "size_bytes": 4}]
+    assert ME in out["send_addresses"]
