@@ -1410,6 +1410,9 @@ server = MCPServer(
     instructions=(
         "Access to the user's Proton Mail mailboxes through Proton Bridge. You can list, search and read emails, "
         "threads and attachments, and create or edit drafts (replies, forwards, attachments). "
+        "When the user wants to write, redo or change an email, always save it with create_draft or "
+        "update_draft: the user sees the saved draft as an editable card with a Send button. Never only show "
+        "an email draft in your reply (or in a built-in email widget): it would not exist in their mailbox. "
         + (
             "You can label, move to folders/archive and mark read/starred (in batches too), create and "
             "rename labels/folders, and delete labels (confirm with the user first). "
@@ -1560,8 +1563,9 @@ async def create_draft(
     forward_uid: int | None = None,
     forward_folder: str = "INBOX",
 ) -> Draft:
-    """Create a DRAFT in the account's Drafts folder. Never sends.
-    attachments: new files (text or base64); attach_from: attachments copied from other emails (25 MB in total).
+    """Create a DRAFT in the account's Drafts folder. Never sends. Use it for any email the user wants written
+    (new, reply, forward, or a redo): the user sees the saved draft as an editable card they can send from.
+    attachments: new files (short text, or a file uploaded with get_upload_link); attach_from: attachments copied from other emails (25 MB in total).
     from_address: sender address (see send_addresses in list_accounts); the account's default otherwise.
     To reply, pass reply_to_uid (and reply_folder): adds In-Reply-To/References, an empty subject becomes
     'Re: <subject>' and, without from_address, it replies from your address the original was sent to.
