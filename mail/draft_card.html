@@ -57,7 +57,6 @@ svg { flex: none; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0 12px; }
 .subject { font-weight: 600; font-size: 16px; margin: 0 0 8px; overflow-wrap: anywhere; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.body.clamp { max-height: calc(1.5em * 12); overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
 .atts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .att { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--chip); border-radius: 10px; padding: 6px 10px; font-size: 13px; max-width: 100%; }
 .att span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -191,7 +190,7 @@ let toolArgs = {}, account = null, uid = null;
 let D = null;          // draft as the server last returned it
 let W = null;          // working copy while editing
 let P = null;          // send_draft preview (server values)
-let state = 'loading', expanded = false, showCc = false, sentAt = '', failMsg = '', note = '';
+let state = 'loading', showCc = false, sentAt = '', failMsg = '', note = '';
 const card = document.getElementById('card'), panel = document.getElementById('panel'),
       strip = document.getElementById('strip'), actions = document.getElementById('actions');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -258,8 +257,7 @@ function viewHTML() {
     <hr>
     ${D.reply ? `<span class="badge">${icon.reply}Reply in thread</span>` : ''}
     <h2 class="subject">${esc(D.subject) || '<span style="color:var(--muted)">(no subject)</span>'}</h2>
-    <p class="body ${expanded ? '' : 'clamp'}" id="body">${esc(D.body)}</p>
-    <button class="link" id="more" data-act="more" hidden aria-controls="body" aria-expanded="${expanded}">${expanded ? 'Show less' : 'Show more'}</button>
+    <p class="body" id="body">${esc(D.body)}</p>
     ${attHTML(D, false)}`;
 }
 
@@ -334,8 +332,6 @@ function render(focusId) {
   }[state] || '';
 
   if (state === 'edit') grow(document.getElementById('bodyta'));
-  const b = document.getElementById('body'), m = document.getElementById('more');
-  if (b && m) m.hidden = !expanded && b.scrollHeight <= b.clientHeight + 2;
   if (focusId) { const el = document.getElementById(focusId); if (el) el.focus(); }
 }
 
@@ -403,7 +399,6 @@ card.addEventListener('click', async e => {
     case 'cancel-send': P = null; return setState('view');
     case 'send-now': return sendNow(a);
     case 'retry': return loadDraft(null);
-    case 'more': expanded = !expanded; return render('more');
     case 'show-cc': showCc = true; return render('in-cc');
     case 'rm': W[a.dataset.field].splice(+a.dataset.i, 1); return render('in-' + a.dataset.field);
     case 'rm-att': W.rm.push(+a.dataset.i); return render('bodyta');
